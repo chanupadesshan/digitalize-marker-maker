@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: markerplan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the .env next to this file}
+      POSTGRES_DB: markerplan
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    ports: ["127.0.0.1:5432:5432"]   # lets backend/app.py running on this computer reach it too
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U markerplan -d markerplan"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file: ./backend/.env        # OPENROUTER_API_KEY etc.
+    environment:
+      DATABASE_URL: postgresql://markerplan:${POSTGRES_PASSWORD}@db:5432/markerplan
+    depends_on:
+      db: { condition: service_healthy }
+    expose: ["3000"]
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports: ["127.0.0.1:8080:80"]    # open http://localhost:8080
+    depends_on: [backend]
+    restart: unless-stopped
+
+volumes:
+  pgdata:

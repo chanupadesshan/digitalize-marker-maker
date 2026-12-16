@@ -1,0 +1,134 @@
+# Which sheets a combined-PO order gets (all fabrics)
+
+Read on 2026-12-15 from the team's 1541 workbook (`361071-…-363372-1541.xls`: sheets `SHELL`, `CON-8900`,
+`CON-9900`, `CON-9600`, `INTER`, `PTN DTL`, `Sheet1` with the PO, BOM and pattern screenshots).
+**Implemented 2026-12-15** (the user confirmed this layout).
+
+## Sheets
+
+| Sheet | One per | Columns (fabric-colors) |
+| --- | --- | --- |
+| `SHELL` | order | every shell fabric-color: 1812-5300, 1811-3300, 1812-5500 |
+| `CON-8900`, `CON-9900`, `CON-9600` | **contrast color** | every contrast fabric of that color: 1648, 1811, 1845, 1948 (Cordura) |
+| `INTER` | order | 7902-9900 twice: `All Inter` and `WB` |
+
+The app makes the same sheets. A pattern row is shell when it says SHELL, interlining when it says INTERLINING,
+and otherwise goes on the contrast sheets.
+
+## The color rule: read the BOM cell
+
+Fabric-color = **Dev No of the BOM row** + **the color printed in that row under the PO's color**.
+
+| PO color | Shell 1 | 1648 | 1811 contrast | 1845 | 1948 Cordura | 7902 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 8933 | 1811-3300 | 8904 | 8904 | 8900 | 8904 | 9900 |
+| 8953 | 1812-5300 | 8904 | 8904 | 8900 | 8904 | 9900 |
+| 9933 | 1811-3300 | 9904 | 9904 | 9900 | 9904 | 9900 |
+| 9955 | 1812-5500 | 9904 | 9904 | 9900 | 9904 | 9900 |
+| 9633 / 9653 | 1811-3300 / 1812-5300 | 9604 | 9604 | 9600 | 9604 | 9900 |
+
+So in this order the shell groups by the **last** 2 digits and the contrast sheets by the **first** 2 digits. One
+digit choice cannot serve both; reading the BOM cell serves both.
+
+- POs with the same contrast colors share one contrast sheet: 89xx = 2130 pieces, 99xx = 3440, 96xx = 230
+  (together 5800, the whole order).
+- Match a pattern row to a BOM row by **Dev No**, not by the placement name: pattern `CONTRAST -2` (1648) is
+  `Shell 2` in the BOM. When a Dev No is used twice (1811), pattern `SHELL` is the `Shell 1` row and `CON` is the
+  other row.
+
+## Marker plan on a contrast sheet
+
+- Each fabric has its **own markers** (its own block of rows), with plies only in that fabric's column.
+- Marker names are `<first contract of the sheet>-<code><number>`: `ST` 1648, `CA` 1811, `2CA` 1845, `C` 1948.
+- Every fabric block cuts the sheet's whole quantity on its own.
+- Same formulas as SHELL: maker = TOTL PLIS × marker length ÷ 100, used = TOTL PLIS × layer length ÷ 100.
+- Qty (BOM) per piece: 1648 0.42, 1811 0.25, 1845 0.12, 1948 0.16, 7902 0.01.
+- The summary has one row per fabric: contracts, code (`ST`, `CAN`, `2CAN`, `COD`), fabric-color, cut quantity,
+  maker, used, maker YY, fabric YY.
+
+## Interlining sheet
+
+One sheet for the whole order (5800 pieces), two columns of 7902-9900: `All Inter` (markers `I1`, `I2`) and `WB`
+(markers `I2-1`, `I2-2`). The workbook has no marker lengths typed on it.
+
+## In the app
+
+- Each sheet keeps its own marker plan. On CON and INTER sheets Auto plan plans every fabric on its own, with the
+  table length and that fabric's Qty; SHELL keeps the three methods.
+- Checked with the 1541 screenshots: same sheets, fabric-colors and quantities as the workbook; the team's
+  CON-8900 markers give its totals. Auto plan markers (team in brackets): CON-8900 9 (10), CON-9900 10 (14),
+  CON-9600 5 (6), INTER 4 (4), SHELL 7 (9), with an 8 m table.
+- Differences from the workbook: the summary's code column says `CON` / `COD` (team: `ST`, `CAN`, `2CAN`,
+  `COD`), INTER columns are named by pattern code (`F`, `I`), marker names are not filled by Auto plan.
+
+## Pieces per contrast marker
+
+**No maximum** (user, 2026-12-15): only the table length limits them (PCS × Qty ≤ table length). The app already
+works this way. It also stops at 200 pieces per marker, which with these quantities only interlining reaches.
+
+## Open questions
+
+- Which pattern code is `All Inter` and which is `WB` (`F` or `I`)?
+
+## Which row is the main fabric, and changing a fabric (2026-12-15)
+
+- The main fabric is the BOM row marked **Shell 1**; else a row saying "Main fabric", or "Shell" with no number.
+  When a BOM says none of these, the app takes its first row and warns on step 4.
+- Step 4 (Marker sheets) lists every sheet with one plain box per fabric-color, filled from the BOM. To change one,
+  type over it and press Enter (no dropdowns: the user found them hard). ↺ goes back to what the BOM says, ✓ confirms
+  a guessed main fabric. The change applies to every sheet, the Excel download and the piece counts. A changed
+  fabric-color starts with empty TOTL PLIS in a marker plan.
+- A contrast sheet is named by the colour most of its fabrics have (CON-9900), so changing one fabric does not rename it.
+
+## Checking the originals (user, 2026-12-15)
+
+- Step 4 has a button **View POs and BOMs side by side**. What the user means (after two wrong tries: a pop-up window,
+  then tables): the **page itself splits**. The Marker sheets page shrinks to the left, and a pane on the right shows
+  the **original PO and BOM screenshots** at the same time, so a fabric can be changed while the originals are in sight.
+- The right pane shows **POs on top and BOMs under them** (one under the other). The user tried side by side and said it
+  was hard to read, so there is no switch for it. Each part has its own scroll and size slider. Click a picture to
+  enlarge. The divider can be dragged to change the width (kept for the browser session; the page keeps at least 400 px).
+  The same button (or Close) hides it again. It follows new uploads, and stays open when moving between steps.
+- Opening and closing is animated (user asked for a smooth animation): the page and the pane slide over 0.4 s, the
+  pictures fade in. No animation while dragging the divider, and none if the computer is set to reduce motion.
+
+## Changing the colors of a sheet, and new sheets (user, 2026-12-15; built)
+
+The user asked for a safety net: the app suggests the sheets, but the team can change them.
+
+- A sheet holds **PO colors** (its fabric-color columns follow from the BOM). On step 4 each sheet has a **Colors** line:
+  a chip per PO color with **×** to take it out, **+ Add color** (the choices show pcs and which sheet has the color now),
+  **Back to the colors the app suggested**, and **Delete this sheet** for a sheet the user added.
+- **A color moves.** Adding a color to a sheet takes it out of the other sheet of the same fabric, so it is not cut
+  twice. A sheet left with no color asks first; an app sheet is then "taken out" (button **Bring back** under the
+  sheets), a sheet the user added is deleted.
+- **+ New sheet**: choose the fabric (Shell, Contrast, Interlining), a name (always says SHELL, CON or INTER, so it
+  gets the right icon) and the PO colors. Colors that are in no sheet of that fabric are suggested. A new SHELL sheet
+  can hold only some colors (for example 8933 on its own); its markers are shared by its fabric-colors like SHELL.
+- **The safety check:** for every fabric, every PO color must be in exactly one sheet. Shown on step 4 (green tick,
+  or an amber box saying what would not be cut or would be cut twice, with **Add to <sheet>** buttons), in the step 4
+  summary ("check the colors") and as a banner at the top of every open sheet tab. It does not block the download.
+- Saved in `sheetValues`: `sheetedit` (app sheet id -> colors), `newsheets` (added sheets) and `nextnew`.
+  An edit follows the sheet's id (`con_8900_1`): if a fabric change renames a CON sheet, its edit no longer applies,
+  and the safety check shows what is left out.
+- The first SHELL sheet keeps its marker plan where it always was; other SHELL sheets use `sheetValues.plans[id]`.
+
+## Cordura: connected with the CON sheets, or its own sheet? (user, 2026-12-15; built)
+
+The user first said the 1541 order must have **at least 6 sheets**, and Cordura got its own sheet. Then the user pointed
+out that the manual workbook has Cordura as a column inside the CON sheets, and asked for **a question like the
+interlining one**, so both ways are possible.
+
+- Step 3 asks **"Is Cordura connected with the CON sheets?"** when the pattern has a Cordura row and a contrast row.
+  The answer is required (like the interlining answer), each answer shows the sheets it makes, and it is saved with the
+  pattern details (changing it needs the pattern details approved again).
+- **Yes, with the CON sheets** (the manual workbook's way): Cordura is a column in every CON sheet, so it follows the
+  contrast color (1948-8904 in CON-8900, 1948-9904 in CON-9900, 1948-9604 in CON-9600). No CORDURA sheet.
+  1541: 5 sheets when interlining is merged (6 when separate).
+- **No, its own sheet:** one `CORDURA` sheet for the order, with a column for every Cordura fabric-color; each has its
+  own markers. 1541: 6 sheets when interlining is merged (7 when separate).
+- With "Yes", a color moved between CON sheets takes its Cordura with it. With "No", it does not.
+- A pattern with Cordura and no other contrast fabric has no question: only the CORDURA sheet.
+- `+ New sheet` offers the Cordura kind only with "No". The safety check follows the answer.
+- Open: the 1811(CON) row of the pattern has `1585` where the name is (e.g. CONTRAST -3). The app shows the fabric
+  as "1811(CON) 1585". The last interlining row (I) is yellow in the user's file; it may be the `WB` one.

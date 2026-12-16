@@ -1,0 +1,30 @@
+# Secrets (API keys, passwords)
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Node and build output
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Logs
+*.log
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Excel lock files
+~$*
+
+# Local Claude settings
+.claude/settings.local.json

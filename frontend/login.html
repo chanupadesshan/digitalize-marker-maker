@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in - MarkerPlan</title>
+<link rel="stylesheet" href="/src/login.css">
+</head>
+<body class="login">
+<section class="hero">
+  <div class="brand">Guston<small>Ltd</small></div>
+  <p class="kicker">Apparel marker planning<span></span></p>
+  <h1><b>Marker</b><i>Plan</i></h1>
+  <h2>From purchase order to perfect markers.</h2>
+  <p class="lead">A connected workspace for purchase orders, BOM colour grouping, pattern setup and efficient marker planning.</p>
+  <p class="powered">Powered by <b>Concord IT</b></p>
+  <svg class="art" viewBox="0 0 520 300" aria-hidden="true">
+    <defs>
+      <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a1a25"/><stop offset="1" stop-color="#3a0f1c"/></linearGradient>
+    </defs>
+    <path d="M60 262 L120 120 H400 L460 262 Z" fill="#4a1520" stroke="#d4a373" stroke-width="2"/>
+    <rect x="130" y="128" width="260" height="120" rx="6" fill="url(#screen)" stroke="#eec071" stroke-width="2"/>
+    <g stroke="#3a0f1c" stroke-width="1.5">
+      <path d="M138 136h70l-8 40h-62z" fill="#d4a373"/><path d="M210 136h62l10 36h-72z" fill="#e26d5c"/>
+      <path d="M274 136h58l-6 44h-62z" fill="#d4a373"/><path d="M334 136h48v52h-54z" fill="#e26d5c"/>
+      <path d="M138 180h60l6 28h-62z" fill="#e26d5c"/><path d="M200 178h70l-4 34h-70z" fill="#d4a373"/>
+      <path d="M272 182h54l8 30h-56z" fill="#e26d5c"/><path d="M328 190h54v26h-48z" fill="#d4a373"/>
+      <path d="M138 210h62v34h-62z" fill="#d4a373"/><path d="M202 214h70v30h-70z" fill="#e26d5c"/>
+      <path d="M274 214h56v30h-56z" fill="#d4a373"/><path d="M332 218h50v26h-50z" fill="#e26d5c"/>
+    </g>
+    <g transform="rotate(14 430 90)" opacity=".95"><path d="M395 50h70l-10 70h-70z" fill="#e26d5c"/><path d="M410 40h70l-10 70h-70z" fill="#fcb9b2"/></g>
+    <path d="M40 285c80-20 200 10 440-12" fill="none" stroke="#e26d5c" stroke-width="2" opacity=".6"/>
+  </svg>
+</section>
+<main class="panel">
+  <form class="card" id="form" novalidate>
+    <h3>Sign in</h3>
+    <p class="sub">Use your company credentials to access your marker planning workspace.</p>
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username" required autofocus>
+    <label for="password">Password</label>
+    <div class="pw">
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button type="button" id="toggle" aria-label="Show password" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <label class="remember"><input type="checkbox" id="remember" checked> Remember me</label>
+    <button class="go" id="go" type="submit">Sign in to workspace <span aria-hidden="true">&rarr;</span></button>
+    <p class="err" id="err" role="alert"></p>
+  </form>
+</main>
+<script type="module" src="/src/login.ts"></script>
+</body>
+</html>

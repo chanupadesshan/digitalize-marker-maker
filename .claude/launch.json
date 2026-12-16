@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "marker-making", "runtimeExecutable": ".venv\\Scripts\\python.exe", "runtimeArgs": ["backend\\app.py"], "port": 3000 }
+  ]
+}

@@ -1,0 +1,52 @@
+  :root {
+    color-scheme: light;
+    --bg: #f3f3f3; --card: #fff; --ink: #1f1f1f; --muted: #605e5c; --line: #d4d4d4; --grid: #c6c6c6;
+    --brand: #8c2f39; --brand-soft: #fbe9e3; --warn: #9c5700; --warn-soft: #ffeb9c; --bad: #9c0006; --bad-soft: #ffc7ce;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 Calibri, "Segoe UI", system-ui, Arial, sans-serif; }
+  button, input, select { font: inherit; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  header { background: var(--brand); color: #fff; }
+  .bar { max-width: 1280px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 14px; }
+  .logo { width: 34px; height: 34px; border-radius: 4px; background: #fff; display: grid; place-items: center; color: var(--brand); }
+  .bar h1 { font-size: 17px; margin: 0; line-height: 1.2; }
+  .bar small { color: rgba(255, 255, 255, .85); }
+  nav { margin-left: auto; display: flex; gap: 6px; }
+  nav a { color: #fff; text-decoration: none; padding: 6px 12px; border-radius: 4px; font-weight: 600; }
+  nav a:hover { background: rgba(255, 255, 255, .15); }
+  nav a[aria-current] { background: rgba(255, 255, 255, .25); }
+  main { max-width: 1280px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; }
+  .notice { padding: 12px 18px; border-radius: 4px; background: var(--warn-soft); color: var(--warn); }
+  .okbar { padding: 10px 18px; border-radius: 4px; background: #c6efce; color: #006100; font-weight: 600; }
+  .okbar[hidden] { display: none; }
+  .form { padding: 18px; display: grid; gap: 16px; }
+  .fields { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; }
+  label { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
+  input[type=number], select { padding: 7px 10px; border: 1px solid var(--grid); border-radius: 4px; background: #fff; min-width: 130px; }
+  .check { display: flex; align-items: center; gap: 8px; font-weight: 400; font-size: 14px; padding-bottom: 8px; }
+  .sizes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .size { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--grid); border-radius: 4px; background: #fff; font-weight: 600; cursor: pointer; }
+  .size:has(input:checked) { background: var(--brand-soft); border-color: var(--brand); }
+  .btn { padding: 9px 20px; border-radius: 4px; border: 1px solid var(--brand); background: var(--brand); color: #fff; font-weight: 600; cursor: pointer; }
+  .btn:hover { filter: brightness(1.1); }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  #stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+  #stats:empty { display: none; }
+  .stat { padding: 14px 18px; }
+  .stat b { display: block; font-size: 26px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  #error { padding: 12px 18px; border-radius: 4px; background: var(--bad-soft); color: var(--bad); }
+  #error:empty { display: none; }
+  #marker { padding: 16px; overflow: auto; }
+  #marker:empty { display: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 12px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+  .legend i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+  svg { display: block; background: #fff; border: 1px solid var(--grid); }
+  .empty { padding: 18px; color: var(--muted); }
+
+.signout { display: inline-flex; align-items: center; gap: 6px; flex: none; width: auto; height: auto; margin-left: 12px; padding: 6px 12px; border: 1px solid rgba(255, 255, 255, .6); border-radius: 8px; background: none; color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.signout svg { width: 16px; height: 16px; border: 0; background: none; }
+.signout:hover { background: rgba(255, 255, 255, .15); }

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marker Making - Nesting</title>
+<link rel="stylesheet" href="/src/nesting.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="border:0;background:none"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+    </div>
+    <div><h1>Marker Making</h1><small>Step 2 &middot; Nesting</small></div>
+    <nav><a href="/">1 &middot; PO summary</a><a href="/nesting" aria-current="page">2 &middot; Nesting</a></nav>
+  </div>
+</header>
+
+<main>
+  <div class="notice"><strong>Test shapes only.</strong> The pieces below are made-up shirt shapes, not your real patterns. Nesting works and is checked, but the length and efficiency shown say nothing about your garments until real pattern files are added.</div>
+
+  <div id="approvedBy" class="okbar" hidden></div>
+
+  <section class="card form">
+    <div class="fields">
+      <label>PO row (contract, color)
+        <select id="row"></select>
+      </label>
+      <label>Fabric width (cm)
+        <input id="width" type="number" value="150" min="50" max="400" step="1">
+      </label>
+      <label>Space between pieces (cm)
+        <input id="spacing" type="number" value="1" min="0" max="10" step="0.5">
+      </label>
+      <label class="check"><input id="rotate" type="checkbox" checked> Allow pieces to turn 180&deg;</label>
+    </div>
+    <div>
+      <div style="font-weight:600;font-size:13px;margin-bottom:6px">Sizes in this marker (one garment of each)</div>
+      <div id="sizes" class="sizes"></div>
+    </div>
+    <div><button id="go" class="btn">Nest marker</button></div>
+  </section>
+
+  <div id="error" role="alert"></div>
+  <div id="stats"></div>
+  <section id="marker" class="card"></section>
+</main>
+
+<script type="module" src="/src/nesting.ts"></script>
+</body>
+</html>

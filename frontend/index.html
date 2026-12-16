@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marker Making - PO Summary</title>
+<link rel="stylesheet" href="/src/main.css">
+</head>
+<body class="app">
+<aside class="side">
+  <a class="sidebrand" href="#/dashboard" title="Dashboard">
+    <div><div class="gustonmark">Guston<small>Ltd</small></div><small>MarkerPlan</small></div>
+  </a>
+  <div class="sidelabel">Workspace</div>
+  <nav class="mainnav" aria-label="Workspace">
+    <a class="navlink" data-page="dashboard" href="#/dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.2"/></svg><span>Dashboard</span></a>
+    <a class="navlink" data-page="create" href="#/create"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></svg><span>Create job</span></a>
+  </nav>
+  <div class="sidelabel">Administration</div>
+  <nav class="mainnav" aria-label="Administration">
+    <a class="navlink" data-page="users" href="#/users"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19v-1.2a5.5 5.5 0 0 1 11 0V19z"/><path d="M16 5.2a3.1 3.1 0 0 1 0 5.9M17 13.8a4.7 4.7 0 0 1 3.5 4.6V19"/></svg><span>User management</span></a>
+    <a class="navlink" data-page="settings" href="#/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></a>
+  </nav>
+  <div class="sidefoot"></div>
+</aside>
+
+<div class="appmain">
+<header class="topbar">
+  <div class="crumbs"><span>MarkerPlan</span><span class="crumbsep" aria-hidden="true">/</span><b id="crumbPage">Dashboard</b></div>
+  <div class="spacer"></div>
+  <div class="topuser"><span class="avatar" id="avatar">AD</span><span id="whoami">Admin</span></div>
+</header>
+
+<div class="page" id="page-dashboard">
+  <div class="devpage" role="note"><span class="devico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-3-3z"/></svg></span>
+    <h1>This page is under development</h1></div>
+</div>
+
+<div class="page" id="page-create" hidden>
+  <div id="chooser">
+    <section class="jobhero"><div>
+      <div class="deyebrow">Job workspace</div><h1>Create job</h1>
+      <p>Choose how this job's purchase orders arrive. Then upload the screenshots, check what was read and build the marker plans.</p>
+    </div>
+      <ul class="jobheropills"><li>4 steps</li><li>You approve every step</li><li>Excel at the end</li></ul>
+    </section>
+    <div class="choices">
+      <div class="dcard choice" id="singleCard">
+        <div class="choicetop"><div class="choiceicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></div><span class="choicetag">1 PO</span></div>
+        <h3>Single PO</h3><p>One purchase order for one job.</p>
+        <ul class="choicelist"><li>One PO screenshot</li><li>Its BOM and pattern details</li><li>Marker sheets for that PO only</li></ul>
+        <button type="button" class="btn primary" id="singleBtn" aria-describedby="singleNote">Start a single PO job &rarr;</button><small id="singleNote" class="note"></small>
+      </div>
+      <div class="dcard choice">
+        <div class="choiceicon-row choicetop"><div class="choiceicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7h-6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-8z"/><path d="M16 7v4h4M12 16h4"/><path d="M4 16V5a2 2 0 0 1 2-2h7"/></svg></div><span class="choicetag">2 or more POs</span></div>
+        <h3>Multiple POs</h3><p>Several purchase orders grouped into one job.</p>
+        <ul class="choicelist"><li>One screenshot per PO</li><li>All quantities added up in one table</li><li>Marker sheets for all the POs together</li></ul>
+        <button type="button" class="btn primary" id="multiBtn">Start a multiple POs job &rarr;</button>
+      </div>
+    </div>
+    <section class="dcard how">
+      <div class="dhead"><div><h3>How it works</h3><p>The same four steps for both job types.</p></div></div>
+      <ol class="howsteps">
+        <li><span class="howico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><b>1</b></span>
+          <h4>POs</h4><p>The contract, color and quantity of each size are read for you. Check them and approve.</p><span class="howneed"><em>You need</em>PO screenshots</span></li>
+        <li><span class="howico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 10v10"/></svg><b>2</b></span>
+          <h4>BOM</h4><p>The fabric-colors are read and matched to the PO colors. Check them and approve.</p><span class="howneed"><em>You need</em>BOM screenshots</span></li>
+        <li><span class="howico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/></svg><b>3</b></span>
+          <h4>Pattern details</h4><p>The app finds how many marker sheets the job needs. Answer its questions and approve.</p><span class="howneed"><em>You need</em>Pattern details screenshot</span></li>
+        <li><span class="howico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><b>4</b></span>
+          <h4>Marker sheets</h4><p>Open each sheet, plan the markers by hand or with Auto plan, and download the Excel file.</p><span class="howneed"><em>You need</em>Cutting table length</span></li>
+      </ol>
+    </section>
+  </div>
+  <div id="flow" hidden>
+    <section class="flowbar">
+      <div class="flowtop"><div><strong id="jobTitle">Multiple POs job</strong><span class="flowstep"><b id="crumbCount">Step 1 of 4</b> &middot; <b id="crumbStep">POs</b></span></div>
+        <div class="flowright"><span id="reader" class="chip ocr" hidden></span><button type="button" class="btn ghost small" id="changeType">Change PO type</button></div></div>
+      <div class="sideprog"><span id="progText">0 of 4 steps done</span><span class="progbar" aria-hidden="true"><span id="progFill"></span></span></div>
+        <nav class="steps" aria-label="Steps">
+    <button type="button" class="stepbtn" data-step="1" id="stepbtn1">
+      <span class="sn" aria-hidden="true">1</span><span class="st">POs</span><span class="ss" id="sum1"></span>
+    </button>
+    <button type="button" class="stepbtn" data-step="2" id="stepbtn2">
+      <span class="sn" aria-hidden="true">2</span><span class="st">BOM</span><span class="ss" id="sum2"></span>
+    </button>
+    <button type="button" class="stepbtn" data-step="3" id="stepbtn3">
+      <span class="sn" aria-hidden="true">3</span><span class="st">Pattern details</span><span class="ss" id="sum3"></span>
+    </button>
+    <button type="button" class="stepbtn" data-step="4" id="stepbtn4">
+      <span class="sn" aria-hidden="true">4</span><span class="st">Marker sheets</span><span class="ss" id="sum4"></span>
+    </button>
+  </nav>
+    </section>
+<main class="wizard">
+  <div class="stage">
+    <section class="step" id="step1" data-step="1" aria-labelledby="h1step">
+      <div class="stephead"><span class="headicon" data-icon="step1" aria-hidden="true"></span><div class="headtext"><h2 id="h1step"><span>Step 1</span> POs</h2>
+        <p id="step1Sub">Upload one screenshot per PO, check every row against its screenshot, then approve the table.</p></div></div>
+      <div class="stepbody">
+  <div id="thumbs" class="thumbs" aria-label="PO screenshots"></div>
+  <div id="drop" tabindex="0" role="button" aria-label="Upload PO screenshots">
+    <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+    <strong id="dropTitle">Drop PO screenshots here</strong>
+    <span id="dropSub">or click to choose, or paste with Ctrl+V &middot; one PO per screenshot &middot; PNG or JPG</span>
+  </div>
+  <input id="file" type="file" accept="image/png,image/jpeg,image/bmp" multiple hidden>
+  <div id="jobs" role="status"></div>
+  <div id="stats" class="kpis"></div>
+  <div id="issues" role="alert"></div>
+  <section id="results" class="card" hidden>
+    <div class="head">
+      <h2><span class="h2icon" data-icon="table" aria-hidden="true"></span>Quantities by size</h2><div id="tags" class="tags"></div>
+      <div class="tools">
+        <span id="approvalChip"></span>
+        <span id="overall"></span>
+        <button id="edit" class="btn small">Edit table</button>
+        <button id="viewAll" class="btn small">View screenshots</button>
+        <button id="clear" class="btn small danger">Remove all</button>
+      </div>
+    </div>
+    <div id="editbar" class="editbar">
+      <span>Editing is on. Change any cell, remove a row with &times;, or add a row.</span>
+      <button id="addRow" class="btn small">+ Add row</button>
+    </div>
+    <div class="scroll"><table id="table"></table></div>
+  </section>
+  <section id="sizeChart" class="card chartcard" hidden>
+    <div class="charthead"><div><h3>Pieces by size</h3><span class="chartsub" id="chartSub"></span></div><div class="legend" id="chartLegend"></div></div>
+    <div class="chart" id="chartBars"></div>
+  </section>
+      </div>
+    <div class="stepbar" id="bar1">
+    <div class="foot">
+      <p id="footnote">Check every row against its screenshot, then approve the table. Download unlocks after approval. To fix a value, press Edit table.</p>
+      <button id="revoke" class="btn" hidden>Withdraw approval</button>
+      <button id="approve" class="btn primary">Approve table</button>
+      <button id="preview" class="btn">View Excel</button>
+      <button id="export" class="btn">Download Excel</button>
+    </div>
+      <span class="barnote" id="note1"></span>
+      <button type="button" class="btn primary stepnext" data-go="2" id="next1">Next step &rarr;</button>
+    </div>
+    </section>
+
+    <section class="step" id="step2" data-step="2" aria-labelledby="h2step">
+      <div class="stephead"><span class="headicon" data-icon="step2" aria-hidden="true"></span><div class="headtext"><h2 id="h2step"><span>Step 2</span> Bill of materials (BOM)</h2>
+        <p>Upload the BOM screenshots. The fabric-colors are read from them. Read by AI, so check it against the original.</p></div></div>
+      <div class="kpis" id="kpis2"></div>
+      <div class="stepbody">
+  <section id="bomSection" class="card" hidden>
+    <div class="head">
+      <h2>Bill of materials (BOM)</h2>
+      <span class="hint">Reference for the approved POs. Read by AI, so check it against the original.</span>
+    </div>
+    <div id="bomDrop" class="bomdrop" tabindex="0" role="button" aria-label="Upload BOM screenshots">
+      <strong>Drop BOM screenshots here</strong> or click to choose. One or more, PNG or JPG.
+    </div>
+    <input id="bomFile" type="file" accept="image/png,image/jpeg,image/bmp" multiple hidden>
+    <div id="bomJobs" class="jobs"></div>
+    <div id="bomList"></div>
+    <div id="bomMissing" class="shnote" role="alert" hidden></div>
+    <div id="bomMerged" class="merged" hidden></div>
+  </section>
+      </div>
+    <div class="stepbar" id="bar2">
+      <span class="barnote" id="note2"></span>
+      <button type="button" class="btn stepback" data-go="1">&larr; Back</button>
+      <button type="button" class="btn" id="revokeBom" hidden>Withdraw approval</button>
+      <button type="button" class="btn primary" id="approveBom" disabled>Approve BOMs</button>
+      <button type="button" class="btn primary stepnext" data-go="3" id="next2">Next step &rarr;</button>
+    </div>
+    </section>
+
+    <section class="step" id="step3" data-step="3" aria-labelledby="h3step">
+      <div class="stephead"><span class="headicon" data-icon="step3" aria-hidden="true"></span><div class="headtext"><h2 id="h3step"><span>Step 3</span> Pattern details</h2>
+        <p>Upload the pattern details to find how many sheets are needed. Read by AI, so check it against the original.</p></div></div>
+      <div class="kpis" id="kpis3"></div>
+      <div class="stepbody">
+  <section id="patSection" class="card" hidden>
+    <div class="head">
+      <h2>Pattern details</h2>
+      <span class="hint">Upload the pattern details screenshot to find how many sheets are needed. Read by AI, so check it against the original.</span>
+    </div>
+    <div id="patDrop" class="bomdrop" tabindex="0" role="button" aria-label="Upload pattern details screenshots">
+      <strong>Drop pattern details screenshots here</strong> or click to choose. One or more, PNG or JPG.
+    </div>
+    <input id="patFile" type="file" accept="image/png,image/jpeg,image/bmp" multiple hidden>
+    <div id="patJobs" class="jobs"></div>
+    <div id="patList"></div>
+    <div id="patAsk" class="pick" role="radiogroup" aria-labelledby="patAskTitle" hidden>
+      <div class="pickhead">
+        <div id="patAskTitle" class="picktitle">Interlining</div>
+        <div id="patAskSub" class="picksub">Do you merge the interlining rows into one sheet? Each answer shows the sheets it makes.</div>
+      </div>
+      <div class="opts">
+        <label class="opt"><input type="radio" name="patMerge" value="yes"><span class="optlabel">Yes, merge them</span><span class="optsheets" id="patOpt_yes"></span></label>
+        <label class="opt"><input type="radio" name="patMerge" value="no"><span class="optlabel">No, keep them separate</span><span class="optsheets" id="patOpt_no"></span></label>
+      </div>
+      <div id="patAskNote" class="pnote">Required. Choose one to see the sheet count.</div>
+    </div>
+    <div id="cordAsk" class="pick" role="radiogroup" aria-labelledby="cordAskTitle" hidden>
+      <div class="pickhead">
+        <div id="cordAskTitle" class="picktitle">Cordura</div>
+        <div id="cordAskSub" class="picksub">Is Cordura connected with the CON sheets (a column in each CON sheet, as in the manual sheets)? Each answer shows the sheets it makes.</div>
+      </div>
+      <div class="opts">
+        <label class="opt"><input type="radio" name="cordMerge" value="yes"><span class="optlabel">Yes, with the CON sheets</span><span class="optsheets" id="cordOpt_yes"></span></label>
+        <label class="opt"><input type="radio" name="cordMerge" value="no"><span class="optlabel">No, its own sheet</span><span class="optsheets" id="cordOpt_no"></span></label>
+      </div>
+      <div id="cordAskNote" class="pnote">Required. Choose one to see the sheet count.</div>
+    </div>
+    <div id="patResult" class="sheets" hidden></div>
+  </section>
+      </div>
+    <div class="stepbar" id="bar3">
+      <span class="barnote" id="note3"></span>
+      <button type="button" class="btn stepback" data-go="2">&larr; Back</button>
+      <button type="button" class="btn" id="revokePat" hidden>Withdraw approval</button>
+      <button type="button" class="btn primary" id="approvePat" disabled>Approve pattern details</button>
+      <button type="button" class="btn primary stepnext" data-go="4" id="next3">Next step &rarr;</button>
+    </div>
+    </section>
+
+    <section class="step" id="step4" data-step="4" aria-labelledby="h4step">
+      <div class="stephead"><span class="headicon" data-icon="step4" aria-hidden="true"></span><div class="headtext"><h2 id="h4step"><span>Step 4</span> Marker sheets</h2>
+        <p>Open a sheet to make its marker plan. Each sheet opens in a new tab.</p></div></div>
+      <div class="kpis" id="kpis4"></div>
+      <div class="stepbody">
+    <div id="patTabs" class="sheettabs" hidden></div>
+      </div>
+    <div class="stepbar" id="bar4">
+      <span class="barnote" id="note4"></span>
+      <button type="button" class="btn stepback" data-go="3">&larr; Back</button>
+    </div>
+    </section>
+  </div>
+</main>
+  </div>
+</div>
+
+<div class="page" id="page-users" hidden>
+  <section class="pagehead"><div><div class="eyebrow">Administration</div><h1>User management</h1><p>Manage who can access the MarkerPlan workspace and what they can do.</p></div>
+    <button type="button" class="btn primary" id="addUser">+ Add user</button></section>
+  <section class="dcard"><div class="dhead"><div><h3>Workspace users</h3><p id="userCount">Loading&hellip;</p></div>
+    <input type="search" id="userSearch" class="usersearch" placeholder="Search by name, username or email" aria-label="Search users"></div>
+    <div id="userError" class="usererr" role="alert"></div>
+    <table class="dtable" id="usersTable"><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody></tbody></table></section>
+  <section class="dcard" style="margin-top:18px"><div class="dhead"><div><h3>Role permissions</h3><p>What each role can open.</p></div></div>
+    <div class="rows">
+      <div class="row"><div><b>Administrator</b><small>Everything: Dashboard, Create job, User management and Settings.</small></div><span class="dtag">Full access</span></div>
+      <div class="row"><div><b>Marker creator</b><small>Dashboard and Create job: upload POs, BOMs and pattern details, and make the marker sheets.</small></div><span class="dtag green">Dashboard + Create job</span></div>
+      <div class="row"><div><b>Dashboard viewer</b><small>Dashboard only: look at progress, nothing can be created or changed.</small></div><span class="dtag amber">View only</span></div>
+    </div>
+    </section>
+</div>
+
+<dialog id="userDlg" class="udlg" aria-labelledby="userDlgTitle">
+  <form id="userForm" method="dialog" novalidate>
+    <h3 id="userDlgTitle">Add user</h3>
+    <label class="fld">Name<input id="uName" maxlength="80" autocomplete="off"></label>
+    <label class="fld">Username<input id="uUsername" maxlength="40" autocomplete="off"></label>
+    <label class="fld">Email<input id="uEmail" type="email" autocomplete="off"></label>
+    <label class="fld">Role<select id="uRole"></select></label>
+    <label class="fld" id="uPassLabel">Password<input id="uPassword" type="password" autocomplete="new-password" minlength="8"></label>
+    <label class="check"><input type="checkbox" id="uActive" checked> Active (can sign in)</label>
+    <p class="usererr" id="uError" role="alert"></p>
+    <div class="udlg-actions"><button type="button" class="btn ghost" id="uCancel">Cancel</button><button type="submit" class="btn primary" id="uSave">Save</button></div>
+  </form>
+</dialog>
+
+<div class="page" id="page-settings" hidden>
+  <div class="devpage" role="note"><span class="devico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-3-3z"/></svg></span>
+    <h1>This page is under development</h1></div>
+</div>
+</div>
+
+<dialog id="viewer"><div id="viewerBody"></div><button class="btn">Close</button></dialog>
+<aside id="cmpPane" class="cmppane" aria-label="POs and BOMs" inert></aside>
+
+<dialog id="excelDlg" class="wide" aria-label="Excel preview">
+  <div class="dlghead"><strong>po-summary.xlsx</strong><span>Preview of the file you would download</span></div>
+  <div id="sheetNote"></div>
+  <div class="sheetwrap"><table id="sheet"></table></div>
+  <div class="dlgfoot">
+    <button id="dlgClose" class="btn">Close</button>
+    <button id="dlgDownload" class="btn primary">Download Excel</button>
+  </div>
+</dialog>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
