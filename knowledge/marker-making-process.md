@@ -29,7 +29,10 @@ then the ratio typed).
    the ratio of each size = floor(left of that size ÷ plies). After the marker, every size left is smaller
    than the plies, so the same plies cannot cut anything more.
    Example: 140÷70 = 2, 190÷70 = 2.7 → 2, 100÷70 = 1.4 → 1, 190÷70 → 2, 110÷70 = 1.6 → 1.
-   (Still to confirm: what happens when this ratio has more PCS than the table allows.)
+   **When this ratio has more PCS than the table allows** (built 2026-12-16, to be confirmed by the user): a smaller
+   ratio from other plies is used if there is one. If no plies give a ratio that fits (for example 7 sizes with 98
+   left each and at most 4 PCS), the marker takes only as many PCS as fit, sizes with the most left first, and the
+   other sizes go into the next markers (98 × 4 sizes, then 98 × 3 sizes). Before this, Auto plan gave 0 markers.
 6. **Use the same marker for the other fabric-colors.** The marker maker looks only at the sizes that have
    a ratio in this marker (in the example 48, 50, 52, 54, 56) and goes down the other fabric-color rows.
    **Rule (confirmed by the user):** if any of those sizes has 0 left for a fabric-color, the marker cannot be

@@ -862,6 +862,16 @@
   .covwarn ul { margin: 6px 0 4px; padding-left: 18px; } .covwarn li { margin: 4px 0; } .covwarn li .btn { margin-left: 8px; }
   body.sheetbody .covwarn { margin: 0 0 14px; }
   .colormsg { margin: 10px 20px 0; font-size: 13px; color: var(--ink); }
+  .modeswitch { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 16px 20px 4px; }
+  .modecard { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; cursor: pointer; font: inherit; text-align: left; color: inherit; }
+  .modecard:hover { border-color: var(--brand); }
+  .modecard.on { border-color: var(--brand); background: var(--green-soft); box-shadow: 0 0 0 2px var(--ring); cursor: default; }
+  .modedot { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 2px solid var(--line); border-radius: 50%; background: #fff; }
+  .modecard.on .modedot { border: 5px solid var(--brand); }
+  .modetext { display: flex; flex-direction: column; gap: 3px; }
+  .modetext b { font-size: 14px; } .modetext small { font-size: 12px; color: var(--muted); }
+  .manclash { margin: 0; padding: 10px 14px 10px 30px; border-radius: 10px; background: #fff7df; border: 1px solid #f0dfa8; color: #6e5200; font-size: 13px; }
+  @media (max-width: 640px) { .modeswitch { grid-template-columns: 1fr; } }
   .newsheet { margin: 12px 20px 0; padding: 14px 16px; border: 1px solid var(--brand); border-radius: 14px; background: #fff; display: flex; flex-direction: column; gap: 12px; }
   .newrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .newlabel { width: 56px; font-size: 12px; font-weight: 700; color: var(--muted); }

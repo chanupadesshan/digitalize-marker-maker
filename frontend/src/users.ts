@@ -1,5 +1,5 @@
 // User management: the list and the add / edit dialog, talking to /api/users (PostgreSQL behind it).
-interface User { id: number; username: string; name: string; email: string; role: string; active: boolean; last_login: string | null; }
+interface User { id: number; username: string; name: string; email: string; factory: string; country: string; role: string; active: boolean; last_login: string | null; }
 const $ = (id: string): any => document.getElementById(id);
 let users: User[] = [];
 let roles: string[] = [];
@@ -18,15 +18,17 @@ async function call(method: string, url: string, body?: unknown) {
 
 function draw() {
   const term = $('userSearch').value.trim().toLowerCase();
-  const shown = users.filter((u) => !term || `${u.name} ${u.username} ${u.email}`.toLowerCase().includes(term));
+  const shown = users.filter((u) => !term || `${u.name} ${u.username} ${u.email} ${u.factory} ${u.country}`.toLowerCase().includes(term));
   $('userCount').textContent = `${users.length} user account${users.length === 1 ? '' : 's'} · ${users.filter((u) => u.active).length} active`;
   $('usersTable').querySelector('tbody').innerHTML = shown.map((u) => `<tr>
     <td><b>${esc(u.name)}</b><small>${esc(u.username)}${u.email ? ' · ' + esc(u.email) : ''}</small></td>
+    <td>${esc(u.factory || '–')}</td>
+    <td>${esc(u.country || '–')}</td>
     <td>${esc(u.role)}</td>
     <td><span class="dtag ${u.active ? 'green' : ''}">${u.active ? 'Active' : 'Inactive'}</span></td>
     <td>${when(u.last_login)}</td>
     <td class="uact"><button class="btn ghost small" data-edit="${u.id}">Edit</button>${u.id === me ? '' : ` <button class="btn ghost small" data-del="${u.id}">Delete</button>`}</td></tr>`).join('')
-    || '<tr><td colspan="5">No users match.</td></tr>';
+    || '<tr><td colspan="7">No users match.</td></tr>';
 }
 
 export async function loadUsers(myId: number) {
@@ -45,6 +47,8 @@ function openDialog(user: User | null) {
   $('uName').value = user?.name ?? '';
   $('uUsername').value = user?.username ?? '';
   $('uEmail').value = user?.email ?? '';
+  $('uFactory').value = user?.factory ?? '';
+  $('uCountry').value = user?.country ?? '';
   $('uRole').innerHTML = roles.map((r) => `<option${user?.role === r ? ' selected' : ''}>${r}</option>`).join('');
   $('uPassword').value = '';
   $('uPassLabel').firstChild.textContent = user ? 'New password (leave empty to keep)' : 'Password';
@@ -71,7 +75,7 @@ $('usersTable').addEventListener('click', async (e: Event) => {
 });
 $('userForm').addEventListener('submit', async (e: Event) => {
   e.preventDefault();
-  const body: Record<string, unknown> = { name: $('uName').value, username: $('uUsername').value, email: $('uEmail').value, role: $('uRole').value, active: $('uActive').checked };
+  const body: Record<string, unknown> = { name: $('uName').value, username: $('uUsername').value, email: $('uEmail').value, factory: $('uFactory').value, country: $('uCountry').value, role: $('uRole').value, active: $('uActive').checked };
   if ($('uPassword').value || !editing) body.password = $('uPassword').value;
   $('uSave').disabled = true; $('uError').textContent = '';
   try {

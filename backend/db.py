@@ -20,8 +20,10 @@ CREATE TABLE IF NOT EXISTS users (
     last_login    TIMESTAMPTZ
 );
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower ON users (lower(username));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS factory TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT '';
 """
-PUBLIC = "id, username, name, email, role, active, created_at, last_login"
+PUBLIC = "id, username, name, email, factory, country, role, active, created_at, last_login"
 
 
 class BadUser(Exception):
@@ -88,6 +90,13 @@ def _clean(data, creating):
         if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             raise BadUser("That email address does not look right.")
         out["email"] = email
+    # Required for a new user. Users made before these fields existed can still be edited with them empty.
+    for field in ("factory", "country"):
+        if creating or field in data:
+            value = str(data.get(field) or "").strip()
+            if (creating and not value) or len(value) > 80:
+                raise BadUser(f"Enter the user's {field} (up to 80 characters).")
+            out[field] = value
     if creating or "role" in data:
         if data.get("role") not in ROLES:
             raise BadUser("Choose a role: " + ", ".join(ROLES) + ".")

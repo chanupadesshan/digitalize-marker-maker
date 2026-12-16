@@ -49,6 +49,18 @@ def choices(left, max_pcs):
                 ratio = ratio_for(left, q // k)
                 if 1 <= sum(ratio) <= max_pcs and ratio not in found:
                     found[ratio] = shared_plies(left, ratio)
+    if not found and any(left):
+        # Every ratio has more PCS than the table allows (more sizes share the largest quantity than fit in a
+        # marker). Take as many PCS as fit, sizes with the most left first; the other sizes get the next markers.
+        by_left = sorted(range(len(left)), key=lambda s: -left[s])
+        for plies in {q // k for q in left for k in range(1, max_pcs + 1) if q and q % k == 0}:
+            ratio, room = [0] * len(left), max_pcs
+            for s in by_left:
+                ratio[s] = min(left[s] // plies, room)
+                room -= ratio[s]
+            ratio = tuple(ratio)
+            if ratio not in found:
+                found[ratio] = shared_plies(left, ratio)
     return [(plies, ratio) for ratio, plies in found.items()]
 
 

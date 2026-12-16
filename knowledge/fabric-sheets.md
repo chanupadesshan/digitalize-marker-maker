@@ -129,6 +129,23 @@ interlining one**, so both ways are possible.
   own markers. 1541: 6 sheets when interlining is merged (7 when separate).
 - With "Yes", a color moved between CON sheets takes its Cordura with it. With "No", it does not.
 - A pattern with Cordura and no other contrast fabric has no question: only the CORDURA sheet.
+- Pattern details sometimes misspell it: **CODURA** (and CORDUA) is Cordura too (user, 2026-12-16).
 - `+ New sheet` offers the Cordura kind only with "No". The safety check follows the answer.
 - Open: the 1811(CON) row of the pattern has `1585` where the name is (e.g. CONTRAST -3). The app shows the fabric
   as "1811(CON) 1585". The last interlining row (I) is yellow in the user's file; it may be the `WB` one.
+
+## Auto suggestion or manual sheets (user, 2026-12-16; built)
+
+The suggested sheets are correct, but **sometimes the team merges everything into one sheet**, and the app cannot
+predict when. So step 4 has two options:
+
+- **Auto suggestion** (default): the sheets as described above.
+- **Manual**: the team makes the sheets. For each sheet they tick the **fabrics** (pattern rows: SHELL, each contrast
+  article, Cordura, each interlining row) and the **PO colors**, and give it a name. The form starts with everything
+  that is not in a sheet yet ticked, so one click makes **one sheet with all fabrics**.
+- A fabric + PO color can be in one manual sheet only. The form says which sheet has it already. The same safety check
+  runs, per fabric.
+- A sheet with several fabrics has one column per fabric-color. Markers: the **shell** fabric-colors share markers
+  (like SHELL); **every other fabric-color has its own markers**. Auto plan works the same way.
+- Switching between the two options deletes nothing: each keeps its own sheets and marker plans.
+- Saved in `sheetValues`: `sheetmode` ('manual'), `mansheets` (id, name, fabric slots, PO colors) and `nextman`.

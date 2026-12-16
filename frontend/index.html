@@ -243,9 +243,9 @@
   <section class="pagehead"><div><div class="eyebrow">Administration</div><h1>User management</h1><p>Manage who can access the MarkerPlan workspace and what they can do.</p></div>
     <button type="button" class="btn primary" id="addUser">+ Add user</button></section>
   <section class="dcard"><div class="dhead"><div><h3>Workspace users</h3><p id="userCount">Loading&hellip;</p></div>
-    <input type="search" id="userSearch" class="usersearch" placeholder="Search by name, username or email" aria-label="Search users"></div>
+    <input type="search" id="userSearch" class="usersearch" placeholder="Search by name, username, email, factory or country" aria-label="Search users"></div>
     <div id="userError" class="usererr" role="alert"></div>
-    <table class="dtable" id="usersTable"><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody></tbody></table></section>
+    <table class="dtable" id="usersTable"><thead><tr><th>User</th><th>Factory</th><th>Country</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody></tbody></table></section>
   <section class="dcard" style="margin-top:18px"><div class="dhead"><div><h3>Role permissions</h3><p>What each role can open.</p></div></div>
     <div class="rows">
       <div class="row"><div><b>Administrator</b><small>Everything: Dashboard, Create job, User management and Settings.</small></div><span class="dtag">Full access</span></div>
@@ -261,6 +261,8 @@
     <label class="fld">Name<input id="uName" maxlength="80" autocomplete="off"></label>
     <label class="fld">Username<input id="uUsername" maxlength="40" autocomplete="off"></label>
     <label class="fld">Email<input id="uEmail" type="email" autocomplete="off"></label>
+    <label class="fld">Factory<input id="uFactory" maxlength="80" autocomplete="off"></label>
+    <label class="fld">Country<input id="uCountry" maxlength="80" autocomplete="off"></label>
     <label class="fld">Role<select id="uRole"></select></label>
     <label class="fld" id="uPassLabel">Password<input id="uPassword" type="password" autocomplete="new-password" minlength="8"></label>
     <label class="check"><input type="checkbox" id="uActive" checked> Active (can sign in)</label>
