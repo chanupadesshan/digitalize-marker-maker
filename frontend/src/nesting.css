@@ -1,7 +1,7 @@
   :root {
     color-scheme: light;
     --bg: #f3f3f3; --card: #fff; --ink: #1f1f1f; --muted: #605e5c; --line: #d4d4d4; --grid: #c6c6c6;
-    --brand: #8c2f39; --brand-soft: #fbe9e3; --warn: #9c5700; --warn-soft: #ffeb9c; --bad: #9c0006; --bad-soft: #ffc7ce;
+    --brand: #4f46e5; --brand-soft: #eef2ff; --warn: #9c5700; --warn-soft: #ffeb9c; --bad: #9c0006; --bad-soft: #ffc7ce;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 Calibri, "Segoe UI", system-ui, Arial, sans-serif; }

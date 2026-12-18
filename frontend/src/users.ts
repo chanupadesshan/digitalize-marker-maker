@@ -3,6 +3,7 @@ interface User { id: number; username: string; name: string; email: string; fact
 const $ = (id: string): any => document.getElementById(id);
 let users: User[] = [];
 let roles: string[] = [];
+let factories: Record<string, string[]> = {};   // country -> its factories, from the server
 let me = 0;
 let editing: User | null = null;
 
@@ -36,10 +37,24 @@ export async function loadUsers(myId: number) {
   $('userError').textContent = '';
   try {
     const data = await call('GET', '/api/users');
-    users = data.users; roles = data.roles;
+    users = data.users; roles = data.roles; factories = data.factories;
     draw();
   } catch (e: any) { $('userError').textContent = e.message; }
 }
+
+function fill(select: HTMLSelectElement, first: string, values: string[], chosen: string) {
+  select.replaceChildren(new Option(first, ''), ...values.map((v) => new Option(v, v, false, v === chosen)));
+}
+// The factories offered are the ones in the chosen country.
+function fillFactories(chosen: string) {
+  const list = factories[$('uCountry').value] || [];
+  fill($('uFactory'), list.length ? 'Choose a factory' : 'Choose the country first', list, chosen);
+  $('uFactory').disabled = !list.length;
+}
+$('uCountry').addEventListener('change', () => {
+  const list = factories[$('uCountry').value] || [];
+  fillFactories(list.length === 1 ? list[0] : '');
+});
 
 function openDialog(user: User | null) {
   editing = user;
@@ -47,8 +62,8 @@ function openDialog(user: User | null) {
   $('uName').value = user?.name ?? '';
   $('uUsername').value = user?.username ?? '';
   $('uEmail').value = user?.email ?? '';
-  $('uFactory').value = user?.factory ?? '';
-  $('uCountry').value = user?.country ?? '';
+  fill($('uCountry'), 'Choose a country', Object.keys(factories), user?.country ?? '');
+  fillFactories(user?.factory ?? '');
   $('uRole').innerHTML = roles.map((r) => `<option${user?.role === r ? ' selected' : ''}>${r}</option>`).join('');
   $('uPassword').value = '';
   $('uPassLabel').firstChild.textContent = user ? 'New password (leave empty to keep)' : 'Password';

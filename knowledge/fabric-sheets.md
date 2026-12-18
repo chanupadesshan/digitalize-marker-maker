@@ -13,7 +13,39 @@ Read on 2026-12-15 from the team's 1541 workbook (`361071-…-363372-1541.xls`: 
 | `INTER` | order | 7902-9900 twice: `All Inter` and `WB` |
 
 The app makes the same sheets. A pattern row is shell when it says SHELL, interlining when it says INTERLINING,
-and otherwise goes on the contrast sheets.
+and otherwise goes on the contrast sheets. Interlining is also written apart or short: `INTER LINING` (PO 355800),
+`INTER-LINING`, `INT. LINING` (confirmed by the user 2026-12-17). A row that only says LINING is not interlining.
+
+A fabric that is in a sheet but has no code from the BOM cannot be planned. The app warns about it (user, 2026-12-17)
+and does not show the all-fine check mark until the code is typed. Example, PO 355800: the pattern says `2000`
+POCKETING, the BOM says `R2020` Pocket Lining.
+
+### Interlining together with the contrast fabrics
+
+The team sometimes puts the interlining on the contrast sheets (user, 2026-12-17). Step 3 offers it as a choice, for a
+single PO and for multiple POs, whenever the order has interlining and contrast fabrics:
+
+- One interlining row: its own `INTER` sheet (the default) or with the CON sheets.
+- Two or more: merged into one `INTER` sheet, kept separate, or with the CON sheets. One of them must be chosen.
+
+With the CON sheets there is no INTER sheet. Every CON sheet gets the interlining fabric-colors of its own POs, each
+with its own markers. The interlining color does not split a CON sheet: the CON sheets stay the same ones.
+
+### Reading the pattern details, and checking them against the BOM (PO 361061, 2026-12-17)
+
+The pattern details screenshot often has **no header row**. The columns are still: bulk style, model number, VARIANT
+(`1478`, `1478C`, `1478D`), **FABRIC ARTICAL** (`1514`, `1514`, `1548`, `2020`), fabric name, code. The article is the
+number right before the fabric name; it is never the variant. The last rows often have the first columns empty
+(`2020 POCKETING 10`) and are still fabric rows.
+
+This one was misread: the variants were read as articles and the POCKETING row was skipped, so contrast, Cordura and
+pocketing were lost. Two guards:
+
+- An article that is the same as the variant of its row is a misreading: the screenshot is read again, and if it
+  stays that way the pattern details show a warning.
+- **Every fabric in the BOM should be in a sheet.** A BOM row with a length (`0.15 m`) and a color for a PO color,
+  whose fabric no row of the pattern details leads to, is warned about: *"2020-9900 is in your BOM but not in any
+  sheet"*. It is a warning only; the user can still finish the job.
 
 ## The color rule: read the BOM cell
 

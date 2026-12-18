@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 
+import spend
 from parse_po import validate
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -36,6 +37,7 @@ def call_model(path, prompt=PROMPT, max_tokens=None):
     body = {
         "model": model,
         "temperature": 0,
+        "usage": {"include": True},   # the answer then says what it cost, for the AI spend page
         **({"max_tokens": max_tokens} if max_tokens else {}),
         "messages": [{"role": "user", "content": [
             {"type": "text", "text": prompt},
@@ -49,7 +51,9 @@ def call_model(path, prompt=PROMPT, max_tokens=None):
     for attempt in range(4):
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
-                return json.load(response)["choices"][0]["message"]["content"]
+                reply = json.load(response)
+            spend.note(reply, model)
+            return reply["choices"][0]["message"]["content"]
         except urllib.error.HTTPError as error:
             if error.code in (401, 403):
                 raise RuntimeError("OpenRouter rejected the API key. Check OPENROUTER_API_KEY in .env.") from None
@@ -80,9 +84,9 @@ def call_fast(path, prompt=PROMPT, max_tokens=None, hedge_after=HEDGE_AFTER):
     first. Most replies come in 20 seconds, but now and then one waits over a minute at the provider."""
     pool = ThreadPoolExecutor(2)
     try:
-        jobs = [pool.submit(call_model, path, prompt, max_tokens)]
+        jobs = [spend.submit(pool, call_model, path, prompt, max_tokens)]
         if not wait(jobs, timeout=hedge_after).done:
-            jobs.append(pool.submit(call_model, path, prompt, max_tokens))
+            jobs.append(spend.submit(pool, call_model, path, prompt, max_tokens))
         error = None
         for job in as_completed(jobs):
             try:

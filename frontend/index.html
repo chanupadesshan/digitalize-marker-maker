@@ -19,6 +19,11 @@
   <div class="sidelabel">Administration</div>
   <nav class="mainnav" aria-label="Administration">
     <a class="navlink" data-page="users" href="#/users"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19v-1.2a5.5 5.5 0 0 1 11 0V19z"/><path d="M16 5.2a3.1 3.1 0 0 1 0 5.9M17 13.8a4.7 4.7 0 0 1 3.5 4.6V19"/></svg><span>User management</span></a>
+  </nav>
+  <nav class="mainnav footnav" aria-label="Help and settings">
+    <a class="navlink" data-page="spend" href="#/spend"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M14.8 9.2c-.5-.9-1.5-1.4-2.8-1.4-1.6 0-2.7.8-2.7 2s1 1.7 2.7 2.1c1.8.4 2.9 1 2.9 2.2s-1.2 2.1-2.9 2.1c-1.400 0-2.500-.6-3-1.6M12 6v1.8M12 16.2V18"/></svg><span>AI spend</span></a>
+    <a class="navlink" data-page="logs" href="#/logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 1 2.6 6.1M3.5 12H6M3.5 12V7M12 7.5V12l3 2"/></svg><span>Logs</span></a>
+    <a class="navlink" data-page="guide" href="#/guide"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10.5 5 8.5 4.5 3.5 4.5v13c5 0 7 .5 8.5 2 1.5-1.5 3.5-2 8.5-2v-13c-5 0-7 .5-8.5 2zM12 6.5v13"/></svg><span>User guide</span></a>
     <a class="navlink" data-page="settings" href="#/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></a>
   </nav>
   <div class="sidefoot"></div>
@@ -32,8 +37,50 @@
 </header>
 
 <div class="page" id="page-dashboard">
-  <div class="devpage" role="note"><span class="devico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-3-3z"/></svg></span>
-    <h1>This page is under development</h1></div>
+  <section class="dx-hero"><div><div class="dx-eyebrow">Workspace</div><h1>Dashboard</h1><p id="dashSub">How marker making is going.</p></div>
+    <div class="dx-actions"><button type="button" class="btn dx-full" id="dashFull"></button>
+      <a class="btn" href="#/create" data-needs="create">+ Create job</a></div></section>
+  <div class="dx-filters" id="dashFilters">
+    <select id="dfPeriod" aria-label="Period">
+      <option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option>
+      <option value="year">This year</option><option value="all" selected>All time</option></select>
+    <select id="dfCountry" aria-label="Country"><option value="">All countries</option></select>
+    <select id="dfFactory" aria-label="Factory"><option value="">All factories</option></select>
+    <select id="dfUser" aria-label="Made by"><option value="">Everyone</option></select>
+  </div>
+  <div class="usererr" id="dashError" role="alert"></div>
+  <div id="dashBody">
+    <div class="dx-tiles" id="dxTiles"></div>
+    <h2 class="dx-section">Markers and fabric</h2>
+    <div class="dx-tiles four" id="dxMarkTiles"></div>
+    <div class="dx-row wide">
+      <section class="dcard dx-card"><h3>Can we start cutting?</h3><div id="dxReady"></div></section>
+      <section class="dcard dx-card"><h3>Jobs by status</h3><div id="dxReadyAll"></div></section>
+    </div>
+    <div class="dx-row">
+      <section class="dcard dx-card"><h3>Marker efficiency by fabric</h3><div id="dxEff"></div></section>
+      <section class="dcard dx-card"><h3>Fabric per piece: BOM and your markers</h3><div id="dxBom"></div></section>
+    </div>
+    <div class="dx-row">
+      <section class="dcard dx-card"><h3>Plies to lay, by style</h3><div id="dxPlies"></div></section>
+      <section class="dcard dx-card"><h3>Markers made, by style</h3><div id="dxMarkers"></div></section>
+    </div>
+    <h2 class="dx-section">Jobs</h2>
+    <div class="dx-row wide">
+      <section class="dcard dx-card"><h3>Jobs created</h3><div id="dxTime"></div></section>
+      <section class="dcard dx-card"><h3>Where the jobs are now</h3><div id="dxStage"></div></section>
+    </div>
+    <div class="dx-row" data-all>
+      <section class="dcard dx-card"><h3>Pieces by factory</h3><div id="dxFactory"></div></section>
+      <section class="dcard dx-card"><h3>Jobs by country</h3><div id="dxCountry"></div></section>
+    </div>
+    <div class="dx-row" data-all>
+      <section class="dcard dx-card"><h3>Top marker creators</h3><div id="dxPeople"></div></section>
+      <section class="dcard dx-card"><h3>Single or multiple POs</h3><div id="dxMode"></div></section>
+    </div>
+    <section class="dcard dx-card"><h3>Top styles by pieces</h3><div id="dxStyles"></div></section>
+    <section class="dcard dx-card" data-all><h3>Factory details</h3><div id="dxTable"></div></section>
+  </div>
 </div>
 
 <div class="page" id="page-create" hidden>
@@ -57,6 +104,17 @@
         <ul class="choicelist"><li>One screenshot per PO</li><li>All quantities added up in one table</li><li>Marker sheets for all the POs together</li></ul>
         <button type="button" class="btn primary" id="multiBtn">Start a multiple POs job &rarr;</button>
       </div>
+      <section class="dcard jobscard" id="createJobs"><div class="jobtabs" role="group" aria-label="Whose jobs" hidden>
+      <button type="button" data-scope="mine" class="on" aria-pressed="true">My jobs <span></span></button>
+      <button type="button" data-scope="all" aria-pressed="false">All jobs <span></span></button></div>
+    <div class="dhead"><div><h3>Your jobs</h3><p class="jobcount">Loading&hellip;</p></div>
+    <input type="search" class="usersearch" placeholder="Search PO, style, color, name or factory" aria-label="Search jobs"></div>
+    <div class="jobfilters" role="group" aria-label="Show">
+      <button type="button" data-filter="all" class="on" aria-pressed="true">All</button>
+      <button type="button" data-filter="open" aria-pressed="false">In progress</button>
+      <button type="button" data-filter="done" aria-pressed="false">Done</button></div>
+    <div class="usererr" role="alert"></div>
+    <table class="dtable"><thead><tr><th>Job</th><th>Pieces</th><th>Status</th><th>Made by</th><th>Last change</th><th></th></tr></thead><tbody></tbody></table></section>
     </div>
     <section class="dcard how">
       <div class="dhead"><div><h3>How it works</h3><p>The same four steps for both job types.</p></div></div>
@@ -75,7 +133,7 @@
   <div id="flow" hidden>
     <section class="flowbar">
       <div class="flowtop"><div><strong id="jobTitle">Multiple POs job</strong><span class="flowstep"><b id="crumbCount">Step 1 of 4</b> &middot; <b id="crumbStep">POs</b></span></div>
-        <div class="flowright"><span id="reader" class="chip ocr" hidden></span><button type="button" class="btn ghost small" id="changeType">Change PO type</button></div></div>
+        <div class="flowright"><span id="jobSave" class="jobsave" role="status" hidden></span><span id="reader" class="chip ocr" hidden></span><button type="button" class="btn ghost small" id="changeType">Change PO type</button></div></div>
       <div class="sideprog"><span id="progText">0 of 4 steps done</span><span class="progbar" aria-hidden="true"><span id="progFill"></span></span></div>
         <nav class="steps" aria-label="Steps">
     <button type="button" class="stepbtn" data-step="1" id="stepbtn1">
@@ -160,7 +218,6 @@
     <div id="bomJobs" class="jobs"></div>
     <div id="bomList"></div>
     <div id="bomMissing" class="shnote" role="alert" hidden></div>
-    <div id="bomMerged" class="merged" hidden></div>
   </section>
       </div>
     <div class="stepbar" id="bar2">
@@ -196,6 +253,7 @@
       <div class="opts">
         <label class="opt"><input type="radio" name="patMerge" value="yes"><span class="optlabel">Yes, merge them</span><span class="optsheets" id="patOpt_yes"></span></label>
         <label class="opt"><input type="radio" name="patMerge" value="no"><span class="optlabel">No, keep them separate</span><span class="optsheets" id="patOpt_no"></span></label>
+        <label class="opt"><input type="radio" name="patMerge" value="con"><span class="optlabel">Merge with the CON sheets</span><span class="optsheets" id="patOpt_con"></span></label>
       </div>
       <div id="patAskNote" class="pnote">Required. Choose one to see the sheet count.</div>
     </div>
@@ -248,9 +306,9 @@
     <table class="dtable" id="usersTable"><thead><tr><th>User</th><th>Factory</th><th>Country</th><th>Role</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead><tbody></tbody></table></section>
   <section class="dcard" style="margin-top:18px"><div class="dhead"><div><h3>Role permissions</h3><p>What each role can open.</p></div></div>
     <div class="rows">
-      <div class="row"><div><b>Administrator</b><small>Everything: Dashboard, Create job, User management and Settings.</small></div><span class="dtag">Full access</span></div>
-      <div class="row"><div><b>Marker creator</b><small>Dashboard and Create job: upload POs, BOMs and pattern details, and make the marker sheets.</small></div><span class="dtag green">Dashboard + Create job</span></div>
-      <div class="row"><div><b>Dashboard viewer</b><small>Dashboard only: look at progress, nothing can be created or changed.</small></div><span class="dtag amber">View only</span></div>
+      <div class="row"><div><b>Administrator</b><small>Everything: Dashboard, Create job, User management, AI spend, Logs, Settings and User guide.</small></div><span class="dtag">Full access</span></div>
+      <div class="row"><div><b>Marker creator</b><small>Dashboard, Create job and User guide: upload POs, BOMs and pattern details, and make the marker sheets.</small></div><span class="dtag green">Dashboard + Create job</span></div>
+      <div class="row"><div><b>Dashboard viewer</b><small>Dashboard and User guide only: look at progress, nothing can be created or changed.</small></div><span class="dtag amber">View only</span></div>
     </div>
     </section>
 </div>
@@ -261,8 +319,8 @@
     <label class="fld">Name<input id="uName" maxlength="80" autocomplete="off"></label>
     <label class="fld">Username<input id="uUsername" maxlength="40" autocomplete="off"></label>
     <label class="fld">Email<input id="uEmail" type="email" autocomplete="off"></label>
-    <label class="fld">Factory<input id="uFactory" maxlength="80" autocomplete="off"></label>
-    <label class="fld">Country<input id="uCountry" maxlength="80" autocomplete="off"></label>
+    <label class="fld">Country<select id="uCountry"></select></label>
+    <label class="fld">Factory<select id="uFactory"></select></label>
     <label class="fld">Role<select id="uRole"></select></label>
     <label class="fld" id="uPassLabel">Password<input id="uPassword" type="password" autocomplete="new-password" minlength="8"></label>
     <label class="check"><input type="checkbox" id="uActive" checked> Active (can sign in)</label>
@@ -271,10 +329,287 @@
   </form>
 </dialog>
 
-<div class="page" id="page-settings" hidden>
-  <div class="devpage" role="note"><span class="devico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-3-3z"/></svg></span>
-    <h1>This page is under development</h1></div>
+<div class="page" id="page-spend" hidden>
+  <section class="pagehead"><div><div class="eyebrow">Administration</div><h1>AI spend</h1><p>What it cost, in US dollars, to read each user's PO, BOM and pattern details screenshots with AI.</p></div>
+    <button type="button" class="btn primary" id="spendRefresh">Refresh</button></section>
+  <div class="logfilters spendfilters">
+    <select id="spendPeriod" aria-label="Period"><option value="month">This month</option><option value="last-month">Last month</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all">All time</option></select>
+  </div>
+  <div id="spendError" class="usererr" role="alert"></div>
+  <div class="spendtiles">
+    <div class="spendtile"><span>Total spend</span><b id="spendTotal">&ndash;</b></div>
+    <div class="spendtile"><span>Screenshots read</span><b id="spendShots">&ndash;</b></div>
+    <div class="spendtile"><span>Average per screenshot</span><b id="spendAvg">&ndash;</b></div>
+  </div>
+  <section class="dcard"><div class="dhead"><div><h3>Spend by user</h3><p>The longest bar spent the most.</p></div>
+    <div class="spendlegend"><span><i class="sp-po"></i>PO</span><span><i class="sp-bom"></i>BOM</span><span><i class="sp-pattern"></i>Pattern details</span></div></div>
+    <div id="spendBars" class="spendbars"></div></section>
+  <section class="dcard" style="margin-top:18px"><div class="dhead"><div><h3>Details</h3><p>Dollars for each type, with the number of screenshots under it.</p></div></div>
+    <div class="logscroll" style="padding-bottom:20px"><table class="dtable" id="spendTable"><thead><tr><th>User</th><th>PO</th><th>BOM</th><th>Pattern details</th><th>Total</th></tr></thead><tbody></tbody></table></div></section>
 </div>
+
+<div class="page" id="page-logs" hidden>
+  <section class="pagehead"><div><div class="eyebrow">Administration</div><h1>Logs</h1><p>What each user has done in MarkerPlan, newest first.</p></div>
+    <button type="button" class="btn primary" id="logRefresh">Refresh</button></section>
+  <section class="dcard"><div class="dhead"><div><h3>User activity</h3><p id="logCount">Loading&hellip;</p></div>
+    <input type="search" id="logSearch" class="usersearch" placeholder="Search PO, user or activity" aria-label="Search the log"></div>
+    <div class="logfilters">
+      <select id="logUser" aria-label="User"><option value="">All users</option></select>
+      <select id="logKind" aria-label="Type of activity"><option value="">All activities</option></select>
+      <select id="logDays" aria-label="Period"><option value="">All time</option><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
+    </div>
+    <div id="logError" class="usererr" role="alert"></div>
+    <div class="logscroll"><table class="dtable" id="logTable"><thead><tr><th>When</th><th>User</th><th>Type</th><th>Activity</th><th>Job</th></tr></thead><tbody></tbody></table></div>
+    <div class="logpager"><button type="button" class="btn" id="logPrev" disabled>&larr; Newer</button><span id="logPage"></span><button type="button" class="btn" id="logNext" disabled>Older &rarr;</button></div>
+  </section>
+</div>
+
+<div class="page" id="page-guide" hidden>
+  <section class="pagehead"><div><div class="eyebrow">Help</div><h1>User guide</h1><p>How to make a marker plan from start to end, with a screenshot of every step.</p></div>
+    <a class="btn primary" href="#/create" data-needs="create">+ Create job</a></section>
+  <div class="guide">
+  <nav class="gtoc" aria-label="Contents">
+    <div class="gtoclabel">Contents</div>
+    <button type="button" data-guide="signin"><b>1</b>Sign in</button>
+    <button type="button" data-guide="files"><b>2</b>Get your files ready</button>
+    <button type="button" data-guide="start"><b>3</b>Start a new job</button>
+    <button type="button" data-guide="po"><b>4</b>Step 1: POs</button>
+    <button type="button" data-guide="bom"><b>5</b>Step 2: BOM</button>
+    <button type="button" data-guide="pattern"><b>6</b>Step 3: Pattern details</button>
+    <button type="button" data-guide="sheets"><b>7</b>Step 4: Marker sheets</button>
+    <button type="button" data-guide="plan"><b>8</b>Make the marker plan</button>
+    <button type="button" data-guide="finish"><b>9</b>Finish and download</button>
+    <button type="button" data-guide="jobs"><b>10</b>Find an old job</button>
+    <button type="button" data-guide="dashboard"><b>11</b>Dashboard</button>
+    <button type="button" data-guide="help"><b>12</b>If something goes wrong</button>
+    <button type="button" data-guide="spend" data-needs="spend"><b>13</b>AI spend</button>
+    <button type="button" data-guide="logs" data-needs="logs"><b>14</b>Logs</button>
+  </nav>
+  <div class="gmain">
+    <section class="dcard gsec" id="guide-signin"><div class="dhead"><div><h3><span class="guiden">1</span>Sign in</h3><p>Open the app in your browser.</p></div></div>
+      <div class="gbody">
+      <ol>
+        <li>Open <b>MarkerPlan</b> in Chrome or Edge, with the link IT gave you.</li>
+        <li>Type your <b>username</b> and <b>password</b>.</li>
+        <li>Press <b>Sign in to workspace</b>. You land on <b>Create job</b>.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/login.jpg" alt="The sign-in page" loading="lazy" width="1440" height="900"></button><figcaption>The sign-in page</figcaption></figure>
+      <p class="gtip">No username yet, or you forgot the password? Ask an administrator. They add users and reset passwords on <b>User management</b>.</p>
+      </div></section>
+    <section class="dcard gsec" id="guide-files"><div class="dhead"><div><h3><span class="guiden">2</span>Get your files ready</h3><p>Three kinds of screenshots. The app saves them with the job automatically.</p></div></div>
+      <div class="gbody">
+      <div class="gtable"><table>
+        <thead><tr><th>What</th><th>How many</th><th>Used in</th><th>What the app reads from it</th></tr></thead>
+        <tbody>
+          <tr><td><b>PO</b></td><td>One screenshot per PO</td><td>Step 1</td><td>Contract number, color, quantity of each size</td></tr>
+          <tr><td><b>BOM</b></td><td>One or more</td><td>Step 2</td><td>Fabrics, fabric colors, quantity per piece</td></tr>
+          <tr><td><b>Pattern details</b></td><td>One or more</td><td>Step 3</td><td>Shell, contrast, interlining and other fabric rows</td></tr>
+        </tbody></table></div>
+      </div></section>
+    <section class="dcard gsec" id="guide-start"><div class="dhead"><div><h3><span class="guiden">3</span>Start a new job</h3><p>Choose single or multiple POs.</p></div></div>
+      <div class="gbody">
+      <ol>
+        <li>Open <b>Create job</b> in the sidebar.</li>
+        <li>Press <b>Start a single PO job</b> if the job has one purchase order.</li>
+        <li>Press <b>Start a multiple POs job</b> if several purchase orders are cut together. Their quantities are added up.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/create-job.jpg" alt="Create job: choose Single PO or Multiple POs" loading="lazy" width="1440" height="900"></button><figcaption>Create job: choose Single PO or Multiple POs</figcaption></figure>
+      <p class="gtip">Each press starts a new, empty job. To continue an old job, use <b>Edit</b> under Your jobs instead.</p>
+      </div></section>
+    <section class="dcard gsec" id="guide-po"><div class="dhead"><div><h3><span class="guiden">4</span>Step 1: POs</h3><p>Upload, check, approve.</p></div></div>
+      <div class="gbody">
+      <h4>A. Upload the PO screenshots</h4>
+      <ol>
+        <li>Drag the PO screenshots onto the upload box, or click the box to choose them, or copy a screenshot and press <b>Ctrl+V</b>.</li>
+        <li>Wait while the app reads them.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/po-empty.jpg" alt="A new job, waiting for the PO screenshot" loading="lazy" width="1440" height="900"></button><figcaption>A new job, waiting for the PO screenshot</figcaption></figure>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/po-upload.jpg" alt="After uploading: one small picture per PO, and the totals" loading="lazy" width="1440" height="900"></button><figcaption>After uploading: one small picture per PO, and the totals</figcaption></figure>
+      <h4>B. Check the table and approve</h4>
+      <ol>
+        <li>Look at <b>Quantities by size</b>. There is one row per PO and one column per size.</li>
+        <li>Compare every number with the screenshot. <b>View screenshots</b> shows the originals.</li>
+        <li>If a number is wrong, press <b>Edit table</b>, click the cell and type the right number.</li>
+        <li>Check the <b>Total</b> at the bottom right against your POs.</li>
+        <li>Press <b>Approve table</b>, then <b>Next step</b>.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/po-table.jpg" alt="Quantities by size, checked and approved" loading="lazy" width="1440" height="900"></button><figcaption>Quantities by size, checked and approved</figcaption></figure>
+      <p class="gtip">If you change anything after approving, the approval is withdrawn and you approve again.</p>
+      </div></section>
+    <section class="dcard gsec" id="guide-bom"><div class="dhead"><div><h3><span class="guiden">5</span>Step 2: BOM</h3><p>The fabrics and their colors.</p></div></div>
+      <div class="gbody">
+      <ol>
+        <li>Drag the BOM screenshots onto the upload box. You can add several.</li>
+        <li>Each BOM shows as a card. <b>Original</b> is your screenshot, <b>Details</b> is what the app read.</li>
+        <li>Compare the two. The BOM is read by AI, so it can make mistakes. Press <b>Edit</b> to fix a value.</li>
+        <li>Check that every color in your POs is found in a BOM.</li>
+        <li>Press <b>Approve BOMs</b>, then <b>Next step</b>.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/bom.jpg" alt="Step 2: three BOMs uploaded and approved" loading="lazy" width="1440" height="900"></button><figcaption>Step 2: three BOMs uploaded and approved</figcaption></figure>
+      </div></section>
+    <section class="dcard gsec" id="guide-pattern"><div class="dhead"><div><h3><span class="guiden">6</span>Step 3: Pattern details</h3><p>How many marker sheets the job needs.</p></div></div>
+      <div class="gbody">
+      <h4>A. Upload and check</h4>
+      <ol>
+        <li>Drag the pattern details screenshot onto the upload box.</li>
+        <li>Compare <b>Original</b> with <b>Details</b>, and press <b>Edit</b> if something was read wrong.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/pattern.jpg" alt="Step 3: the pattern details screenshot, uploaded" loading="lazy" width="1440" height="900"></button><figcaption>Step 3: the pattern details screenshot, uploaded</figcaption></figure>
+      <h4>B. Answer the questions and approve</h4>
+      <ol>
+        <li>If the job has interlining, choose: one INTER sheet, separate sheets, or merged with the CON sheets.</li>
+        <li>If the job has Cordura, choose: with the CON sheets, or on its own sheet.</li>
+        <li>Every answer shows the sheets it makes, so you can compare before you choose.</li>
+        <li>Check the list of <b>sheets needed</b>, press <b>Approve pattern details</b>, then <b>Next step</b>.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/pattern-sheets.jpg" alt="The questions, and the 5 sheets this job needs" loading="lazy" width="1440" height="900"></button><figcaption>The questions, and the 5 sheets this job needs</figcaption></figure>
+      <p class="gtip">If you are not sure how a fabric should be combined, ask your marker maker before you approve.</p>
+      </div></section>
+    <section class="dcard gsec" id="guide-sheets"><div class="dhead"><div><h3><span class="guiden">7</span>Step 4: Marker sheets</h3><p>Check the sheets, then open them one by one.</p></div></div>
+      <div class="gbody">
+      <h4>A. Choose who makes the sheets</h4>
+      <ol>
+        <li><b>Auto suggestion</b>: the app makes the sheets from the pattern and the BOM. Start with this.</li>
+        <li><b>Manual</b>: you make the sheets yourself and put any fabrics together.</li>
+        <li><b>View POs and BOMs side by side</b> shows your screenshots next to the sheets while you check them.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/marker-sheets.jpg" alt="Step 4: Auto suggestion or Manual" loading="lazy" width="1440" height="900"></button><figcaption>Step 4: Auto suggestion or Manual</figcaption></figure>
+      <h4>B. Check the colors and fabrics of each sheet</h4>
+      <ol>
+        <li>Every sheet shows its <b>colors</b> and its <b>fabric codes</b>.</li>
+        <li>To remove a color press <b>&times;</b>. To add one press <b>+ Add color</b>. To add a whole sheet press <b>+ New sheet</b>.</li>
+        <li>To correct a fabric code, click its box, type the right code and press <b>Enter</b>.</li>
+        <li>Read the message above the sheets. It tells you if a PO color is missing or is in two sheets.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/sheet-list.jpg" alt="Each sheet with its colors and fabric codes" loading="lazy" width="1440" height="900"></button><figcaption>Each sheet with its colors and fabric codes</figcaption></figure>
+      </div></section>
+    <section class="dcard gsec" id="guide-plan"><div class="dhead"><div><h3><span class="guiden">8</span>Make the marker plan</h3><p>Inside a sheet.</p></div></div>
+      <div class="gbody">
+      <h4>A. Open the sheet</h4>
+      <ol>
+        <li>Click a sheet. It opens in a new browser tab.</li>
+        <li>At the top you see the fabrics, the pieces to cut and the sizes. The tabs below the title move between the sheets.</li>
+        <li>Type the <b>Cutting table length</b> in metres. It decides how many pieces fit in one marker.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/marker-plan.jpg" alt="A marker sheet: fabrics on top, cutting table length below" loading="lazy" width="1440" height="900"></button><figcaption>A marker sheet: fabrics on top, cutting table length below</figcaption></figure>
+      <h4>B. Plan the markers</h4>
+      <ol>
+        <li>Press <b>Auto plan</b> and the app fills in the markers, or press <b>Manual</b> and type them yourself.</li>
+        <li>Each row is one marker. The numbers under the sizes are how many of that size are in the marker, and <b>PCS</b> is the total.</li>
+        <li>You can change any cell by hand, add or delete rows and columns, and color cells. <b>Undo</b> takes a change back.</li>
+        <li>Type the marker name, width, length and efficiency when you have them.</li>
+        <li>Read any warning, and check that the order quantity is covered.</li>
+        <li>Press <b>Done</b> at the top, then open the next sheet.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/marker-table.jpg" alt="The marker table: one row per marker, one column per size" loading="lazy" width="1440" height="900"></button><figcaption>The marker table: one row per marker, one column per size</figcaption></figure>
+      </div></section>
+    <section class="dcard gsec" id="guide-finish"><div class="dhead"><div><h3><span class="guiden">9</span>Finish and download</h3><p>One Excel file for the whole job.</p></div></div>
+      <div class="gbody">
+      <ol>
+        <li>When the sheets are done, press <b>Finish job</b>.</li>
+        <li>Choose <b>Download all sheets and finish</b> to get one Excel file with all the marker sheets, the PO, the BOM and the pattern details.</li>
+        <li>Or choose <b>Finish without downloading</b>. You can download it later.</li>
+        <li>The Excel file goes to your browser's <b>Downloads</b> folder.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/finish.jpg" alt="Finish job: download now, or later" loading="lazy" width="1440" height="900"></button><figcaption>Finish job: download now, or later</figcaption></figure>
+      <p class="gtip">Need only one sheet? Open it and press <b>Download this sheet</b>.</p>
+      </div></section>
+    <section class="dcard gsec" id="guide-jobs"><div class="dhead"><div><h3><span class="guiden">10</span>Find an old job</h3><p>Everything is saved.</p></div></div>
+      <div class="gbody">
+      <ol>
+        <li>Open <b>Create job</b> and scroll to the jobs table.</li>
+        <li>Search by PO, style, color, name or factory, or filter by <b>In progress</b> and <b>Done</b>.</li>
+        <li><b>Edit</b> opens the job where you left it. <b>Not done</b> puts a finished job back in progress.</li>
+        <li><b>Delete</b> removes the job and its screenshots for good.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/your-jobs.jpg" alt="Your jobs, with Edit, Not done and Delete" loading="lazy" width="1440" height="900"></button><figcaption>Your jobs, with Edit, Not done and Delete</figcaption></figure>
+      <p class="gtip">A marker creator sees their own jobs. An administrator also has an <b>All jobs</b> tab.</p>
+      </div></section>
+    <section class="dcard gsec" id="guide-dashboard"><div class="dhead"><div><h3><span class="guiden">11</span>Dashboard</h3><p>How marker making is going.</p></div></div>
+      <div class="gbody">
+      <ol>
+        <li>Open <b>Dashboard</b> in the sidebar.</li>
+        <li>Filter by period, country, factory or person at the top.</li>
+        <li><b>Can we start cutting?</b> shows which jobs have a marker for every fabric and which have a problem.</li>
+        <li>Marker efficiency and fabric against the BOM appear after you type <b>MARKER EFF</b> and <b>MARKER LENGTH</b> in the sheets.</li>
+        <li>Press <b>Full screen</b> to show it in a meeting.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/dashboard.jpg" alt="The Dashboard" loading="lazy" width="1440" height="900"></button><figcaption>The Dashboard</figcaption></figure>
+      </div></section>
+    <section class="dcard gsec" id="guide-help"><div class="dhead"><div><h3><span class="guiden">12</span>If something goes wrong</h3><p>The common cases.</p></div></div>
+      <div class="gbody">
+      <div class="gtable"><table>
+        <thead><tr><th>Problem</th><th>What to do</th></tr></thead>
+        <tbody>
+          <tr><td>A number was read wrong</td><td>Press <b>Edit table</b> or <b>Edit</b> in that step, fix it, and approve again.</td></tr>
+          <tr><td>It reads badly</td><td>Take the screenshot again, zoomed in, with the whole table visible and nothing on top of it.</td></tr>
+          <tr><td><b>Next step</b> is gray</td><td>Approve the step you are on first.</td></tr>
+          <tr><td>A color is missing from the sheets</td><td>Check that its BOM is uploaded in step 2, or add the color with <b>+ Add color</b> in step 4.</td></tr>
+          <tr><td>Too many or too few sheets</td><td>Change the answers in step 3, or choose <b>Manual</b> in step 4.</td></tr>
+          <tr><td>A sheet does not open</td><td>Your browser blocked the new tab. Allow pop-ups for this page and click the sheet again.</td></tr>
+          <tr><td>The page looks old after an update</td><td>Press <b>Ctrl+F5</b>.</td></tr>
+          <tr><td>The page does not open at all</td><td>Ask IT for help.</td></tr>
+        </tbody></table></div>
+      </div></section>
+    <section class="dcard gsec" id="guide-spend" data-needs="spend"><div class="dhead"><div><h3><span class="guiden">13</span>AI spend</h3><p>What reading the screenshots costs. Only administrators see this.</p></div></div>
+      <div class="gbody">
+      <p>Every time someone uploads a PO, BOM or pattern details screenshot, AI reads it and that costs a little money. This page shows how much, for each person, in US dollars.</p>
+      <ol>
+        <li>Open <b>AI spend</b> in the sidebar.</li>
+        <li>Choose the period: <b>This month</b>, <b>Last month</b>, <b>Last 7 days</b>, <b>Last 30 days</b> or <b>All time</b>.</li>
+        <li>The three boxes at the top show the <b>total spend</b>, how many <b>screenshots were read</b>, and the <b>average cost of one screenshot</b>.</li>
+        <li><b>Spend by user</b> compares the people. Each color in a bar is one type: PO, BOM or Pattern details.</li>
+        <li><b>Details</b> shows the dollars for each type, with the number of screenshots under them.</li>
+        <li>Press <b>Refresh</b> to get the newest numbers.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/ai-spend.jpg" alt="AI spend, with example numbers" loading="lazy" width="1440" height="900"></button><figcaption>AI spend, with example numbers</figcaption></figure>
+      <p class="gtip">It is counted automatically. Screenshots that were read before this page was added are not included.</p>
+      </div></section>
+    <section class="dcard gsec" id="guide-logs" data-needs="logs"><div class="dhead"><div><h3><span class="guiden">14</span>Logs</h3><p>Who did what, and when. Only administrators see this.</p></div></div>
+      <div class="gbody">
+      <p>The app writes down what each person does, by itself. The newest is at the top.</p>
+      <div class="gtable"><table>
+        <thead><tr><th>Type</th><th>What it shows</th></tr></thead>
+        <tbody>
+          <tr><td><b>Sign in</b></td><td>Someone signed in or out, or typed a wrong password</td></tr>
+          <tr><td><b>Jobs</b></td><td>A job was created, opened, finished or deleted</td></tr>
+          <tr><td><b>Uploads</b></td><td>Screenshots were added or removed</td></tr>
+          <tr><td><b>Approvals</b></td><td>A step was approved or its approval was withdrawn, or a sheet was marked done</td></tr>
+          <tr><td><b>Downloads</b></td><td>An Excel file was downloaded</td></tr>
+          <tr><td><b>Users</b></td><td>A user was added, changed or deleted</td></tr>
+          <tr><td><b>Settings</b></td><td>A country or factory was added, changed or deleted</td></tr>
+        </tbody></table></div>
+      <h4>How to find something</h4>
+      <ol>
+        <li>Open <b>Logs</b> in the sidebar.</li>
+        <li>Choose a <b>user</b>, a <b>type of activity</b> or a <b>period</b>. You can use all three together.</li>
+        <li>Or type a PO number or a name in the <b>search box</b>.</li>
+        <li>Use <b>Older</b> and <b>Newer</b> at the bottom to move through the list.</li>
+      </ol>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/logs.jpg" alt="Logs, with example activity" loading="lazy" width="1440" height="900"></button><figcaption>Logs, with example activity</figcaption></figure>
+      </div></section>
+  </div>
+  </div>
+</div>
+<dialog id="guideZoom" class="gzoom" aria-label="Screenshot"><img alt=""><button type="button" class="btn">Close</button></dialog>
+
+<div class="page" id="page-settings" hidden>
+  <section class="pagehead"><div><div class="eyebrow">Administration</div><h1>Settings</h1>
+    <p>Manage the countries and factories that users can belong to.</p></div>
+    <button type="button" class="btn primary" id="addCountry">+ Add country</button></section>
+  <section class="dcard"><div class="dhead"><div><h3>Countries and factories</h3><p id="masterCount">Loading&hellip;</p></div></div>
+    <div class="usererr" id="masterError" role="alert"></div>
+    <div id="masterList"></div></section>
+</div>
+
+<dialog id="masterDlg" class="udlg" aria-labelledby="masterTitle">
+  <form id="masterForm" method="dialog" novalidate>
+    <h3 id="masterTitle">Add country</h3>
+    <label class="fld"><span id="masterLabel">Country name</span><input id="masterName" maxlength="80" autocomplete="off"></label>
+    <p class="usererr" id="masterDlgError" role="alert"></p>
+    <div class="udlg-actions"><button type="button" class="btn ghost" id="masterCancel">Cancel</button><button type="submit" class="btn primary" id="masterSave">Save</button></div>
+  </form>
+</dialog>
 </div>
 
 <dialog id="viewer"><div id="viewerBody"></div><button class="btn">Close</button></dialog>

@@ -1,6 +1,8 @@
 import { addSignOut } from './auth';
+import { connectJobs, detach, flush, isSwitching, jobChanged, leaveJob, openJobId } from './jobstore';
 import './shell';
 import './shell.css';
+import './theme.css';
 const STANDARD_SIZES = [44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64];
 let pos = [];
 let jobs = [];
@@ -11,7 +13,7 @@ let boms = [];             // bills of materials read from screenshots, shown on
 let bomJobs = [];
 let pats = [];             // pattern details read from screenshots
 let patJobs = [];
-let patMerge = '';         // 'yes' or 'no': are the interlining rows merged into one sheet?
+let patMerge = '';         // the interlining answer: 'yes' one INTER sheet, 'no' separate sheets, 'con' on the CON sheets
 let cordMerge = '';        // 'yes' or 'no': is Cordura connected with the CON sheets (a column in each), or on its own sheet?
 let sheetValues: Record<string, any> = {};       // typed in on a sheet tab: 'len|53' -> fabric length, 'fab|55' -> fabric number
 let approval = null;       // { name, at, sig } once a person has approved the table
@@ -45,8 +47,8 @@ function el(tag: string, props: Record<string, any> = {}, ...children: any[]): a
 const rowTotal = (po) => (Object.values(po.sizes) as any[]).reduce((sum, q) => sum + (Number(q) || 0), 0);
 
 // ---- keeping the table between pages and refreshes ------------------------
-// The table and its approval live in this browser tab (sessionStorage); the screenshots, which are too big
-// for that, live in IndexedDB. Closing the tab forgets the table, and leftover screenshots are cleaned up.
+// The open job's table and approvals live in this browser tab (sessionStorage); its screenshots, which are too big
+// for that, live in IndexedDB. Every change is also saved on the server (jobstore.ts), so the job is in the table on Create job.
 const STATE_KEY = 'poState';
 let restored = false;
 
@@ -69,7 +71,7 @@ const saveImage = (id, blob) => idb('readwrite', (s) => s.put(blob, id)).catch((
 const dropImages = (ids) => idb('readwrite', (s) => { ids.forEach((id) => s.delete(id)); }).catch(() => {});
 
 function saveState() {
-  if (!restored) return;
+  if (!restored || isSwitching()) return;
   sessionStorage.setItem(STATE_KEY, JSON.stringify({
     nextId, approval, bomApproval, patApproval, patMerge, cordMerge, sheetValues,
     pats: pats.map(({ id, name, headers, rows, check, image }) => ({ id, name, headers, rows, check, hasImage: Boolean(image) })),
@@ -77,7 +79,64 @@ function saveState() {
     pos: pos.map(({ id, contract, color, techpack, model, quality, statedTotal, sizes, warnings, name, image }) =>
       ({ id, contract, color, techpack, model, quality, statedTotal, sizes, warnings, name, hasImage: Boolean(image) })),
   }));
+  jobChanged();
 }
+
+// What the Dashboard shows about the marker sheets: one entry per fabric-color of each sheet, worked out with the
+// same calculations as the sheets (see knowledge/saved-jobs.md). null until the sheets exist, or if it fails: a
+// number for the Dashboard must never stop a job from being saved.
+function markerSummary() {
+  try {
+    const n = (x) => { const f = parseFloat(String(x ?? '').replace(',', '.')); return Number.isFinite(f) ? f : 0; };
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const list = sheetList();
+    const fabrics = [];
+    for (const sheet of list) inSheet(sheet, () => {
+      const calc = markerCalc(), sizes = groups()[0].sizes, rows = markerLayout().rows;
+      const typed = (r, c) => plan()[`mk|${r}|${c}`] || '';
+      for (const fc of fabricColors()) {
+        const f = { sheet: String(sheet.name), fabric: String(fc.name), bom: fc.qty || 0, order: 0, left: 0, over: 0,
+          markers: 0, plies: 0, cut: 0, used: 0, usedCut: 0, eff: 0, effCut: 0 };
+        for (const r of rows) {
+          const plies = n(typed(r, `pl:${fc.d}`)), cut = plies * n(calc[`mk|${r}|pcs`]);
+          if (!cut) continue;
+          f.markers++; f.plies += plies; f.cut += cut;
+          if (n(typed(r, 'length')) > 0) { f.used += n(calc[`mk|${r}|uf:${fc.d}`]); f.usedCut += cut; }
+          const eff = n(typed(r, 'eff'));
+          if (eff > 0 && eff <= 100) { f.eff += eff * cut; f.effCut += cut; }
+        }
+        for (const s of sizes) {
+          const left = n(calc[`mk|bal:${fc.d}|s${s}`]);
+          f.order += Number(fc.order[s]) || 0;
+          if (left > 0) f.left += left; else f.over -= left;
+        }
+        f.used = r2(f.used); f.eff = f.effCut ? r2(f.eff / f.effCut) : 0;
+        fabrics.push(f);
+      }
+    });
+    return { fabrics, issues: coverage(list).map((line) => line.text.slice(0, 400)).slice(0, 20) };
+  } catch { return null; }
+}
+
+// What jobstore.ts saves on the server, and what the jobs table shows about the job.
+connectJobs(() => {
+  const state = restored ? JSON.parse(sessionStorage.getItem(STATE_KEY) || 'null') : null;
+  if (!state) return null;
+  const st = stepStates();
+  const list = (values) => [...new Set(values.map((v) => String(v || '').trim()).filter(Boolean))].sort().join(', ');
+  const images = (items, prefix) => items.filter((x) => x.image).map((x) => [`${prefix}-${x.id}`, x.image] as [string, string]);
+  return { state, empty: !pos.length,
+    summary: { contracts: list(pos.map((p) => p.contract)), colors: list(pos.map((p) => p.color)), model: list(pos.map((p) => p.model)),
+      pieces: pos.reduce((n, p) => n + rowTotal(p), 0),
+      stage: !st[1].done ? 'Checking POs' : !st[2].done ? 'BOM' : !st[3].done ? 'Pattern details' : 'Marker sheets',
+      metrics: st[1].done && st[2].done && st[3].done ? markerSummary() : null },
+    images: [...images(pos, 'po'), ...images(boms, 'bom'), ...images(pats, 'pat')] };
+});
+window.askBox = askBox;
+window.closeSheetTabs = () => {
+  for (const tab of openTabs) tab.close();
+  openTabs.clear();
+};
 
 async function restore() {
   try {
@@ -109,7 +168,7 @@ async function restore() {
       }));
     }
     if (saved && Array.isArray(saved.pats)) {
-      patMerge = saved.patMerge === 'yes' || saved.patMerge === 'no' ? saved.patMerge : '';
+      patMerge = ['yes', 'no', 'con'].includes(saved.patMerge) ? saved.patMerge : '';
       cordMerge = saved.cordMerge === 'yes' || saved.cordMerge === 'no' ? saved.cordMerge : '';
       sheetValues = saved.sheetValues && typeof saved.sheetValues === 'object' ? saved.sheetValues : {};
       pats = await Promise.all(saved.pats.map(async (t) => {
@@ -148,8 +207,9 @@ function applyJobMode() {
 }
 window.addEventListener('jobmode', applyJobMode);
 applyJobMode();
-// Called by the Single PO and Multiple POs buttons: a new job every time. The job that was open is removed completely,
+// Called by the Single PO and Multiple POs buttons: a new job every time. The job that was open leaves the page completely,
 // with no question (user, 2026-12-16): POs, BOMs, pattern details, the answers, the sheets and everything typed in them.
+// It was saved first (see shell.ts) and can be opened again from the jobs table.
 // False: not ready yet, try again.
 window.startNewJob = () => {
   if (!restored) return false;
@@ -469,7 +529,10 @@ $('addRow').onclick = () => {
 };
 
 $('clear').onclick = async () => {
-  if (!(await askBox({ title: 'Remove all POs?', text: 'Everything is removed from the table. This cannot be undone.', icon: 'trash', tone: 'danger', ok: 'Remove all' }))) return;
+  if (!(await askBox({ title: 'Remove all POs?', text: 'The table is emptied for a new job. The job as it is now stays saved in Your jobs.', icon: 'trash', tone: 'danger', ok: 'Remove all' }))) return;
+  if (!(await leaveJob())) return;
+  window.closeSheetTabs();
+  detach();
   pos.forEach((p) => URL.revokeObjectURL(p.image));
   boms.forEach((b) => b.image && URL.revokeObjectURL(b.image));
   pats.forEach((t) => t.image && URL.revokeObjectURL(t.image));
@@ -570,7 +633,80 @@ let bomKey = '';
 const foldButton = (open, name, toggle) => el('button', { type: 'button', className: 'foldbtn', textContent: open ? '▾' : '▸',
   title: open ? 'Hide the details' : 'Show the details', 'aria-expanded': String(open), 'aria-label': `${open ? 'Hide' : 'Show'} ${name}`, onclick: toggle });
 
+// The original screenshot, shown above a table while it is being edited, to compare with.
+const editShot = (item, alt) => (item.image ? [el('div', { className: 'editshot' }, el('img', { src: item.image, alt, title: 'Click to enlarge', onclick: () => {
+  $('viewerBody').replaceChildren(el('img', { src: item.image, className: 'big', alt }));
+  $('viewer').showModal();
+} }))] : []);
+
+// The BOM table with every cell as a text box. Typing changes the BOM at once (and withdraws its approval);
+// only adding and deleting a row or a color draws the card again.
+function bomEditor(bom) {
+  const box = (value, label, set, lines = 0, placeholder = '') => {
+    const field: any = el(lines ? 'textarea' : 'input', { placeholder, 'aria-label': label });
+    if (lines) field.rows = Math.max(lines, String(value || '').split('\n').length);
+    field.value = value || '';
+    field.oninput = () => { set(field.value); renderBom(); };
+    return field;
+  };
+  const redraw = () => renderBom(true);
+  const addColor = () => {
+    bom.colors.push({ code: '', name: '' });
+    for (const section of bom.sections) for (const row of section.rows) row.cells.push({ code: '', name: '' });
+    redraw();
+  };
+  const dropColor = async (i) => {
+    const color = bom.colors[i];
+    if (!(await askBox({ title: `Delete color ${color.code || i + 1}?`, text: 'The column and everything in it is removed from this BOM.', icon: 'trash', tone: 'danger', ok: 'Delete' }))) return;
+    const at = bom.colors.indexOf(color);
+    if (at < 0) return;
+    bom.colors.splice(at, 1);
+    for (const section of bom.sections) for (const row of section.rows) row.cells.splice(at, 1);
+    redraw();
+  };
+  const addRow = (section) => {
+    if (!section) bom.sections.push(section = { name: 'Wovens', rows: [] });
+    section.rows.push({ devNo: '', description: '', composition: '', placement: '', qty: '', cells: bom.colors.map(() => ({ code: '', name: '' })) });
+    redraw();
+  };
+  const dropRow = async (section, row) => {
+    const dev = String(row.devNo || '').split('\n')[0].trim();
+    if (!(await askBox({ title: dev ? `Delete row ${dev}?` : 'Delete this row?', text: 'The row is removed from this BOM.', icon: 'trash', tone: 'danger', ok: 'Delete' }))) return;
+    section.rows = section.rows.filter((r) => r !== row);
+    redraw();
+  };
+  for (const section of bom.sections) for (const row of section.rows) while (row.cells.length < bom.colors.length) row.cells.push({ code: '', name: '' });
+  const head = el('tr', {}, ...['Dev No', 'Description', 'Composition', 'Placement', 'Qty'].map((t) => el('th', { textContent: t })),
+    ...bom.colors.map((c, i) => el('th', { className: 'col' }, el('div', { className: 'coledit' },
+      box(c.code, `Number of color ${i + 1}`, (v) => { c.code = v; }, 0, 'Color number'),
+      box(c.name, `Name of color ${i + 1}`, (v) => { c.name = v; }, 0, 'Color name'),
+      el('button', { type: 'button', className: 'coldel', textContent: 'Delete color', onclick: () => dropColor(i) })))),
+    el('th', { className: 'drop' }));
+  const body = bom.sections.flatMap((section) => [
+    el('tr', {}, el('td', { className: 'sec', colSpan: 6 + bom.colors.length }, el('div', { className: 'secedit' },
+      box(section.name, 'Section name', (v) => { section.name = v; }, 0, 'Section, for example Wovens'),
+      el('button', { type: 'button', className: 'btn small', textContent: '+ Add row', onclick: () => addRow(section) })))),
+    ...section.rows.map((row) => el('tr', {},
+      el('td', {}, box(row.devNo, 'Dev No', (v) => { row.devNo = v; }, 2, 'R1514')),
+      el('td', {}, box(row.description, 'Description', (v) => { row.description = v; }, 3)),
+      el('td', {}, box(row.composition, 'Composition', (v) => { row.composition = v; }, 3)),
+      el('td', {}, box(row.placement, 'Placement', (v) => { row.placement = v; }, 3)),
+      el('td', { className: 'qty' }, box(row.qty, 'Qty', (v) => { row.qty = v; }, 0, '0.55 m')),
+      ...bom.colors.map((c, i) => el('td', { className: 'cc' }, el('div', { className: 'coledit' },
+        box(row.cells[i].code, `Fabric color number for ${c.code}`, (v) => { row.cells[i].code = v; }, 0, 'Number'),
+        box(row.cells[i].name, `Fabric color name for ${c.code}`, (v) => { row.cells[i].name = v; }, 2, 'Name')))),
+      el('td', { className: 'drop' }, el('button', { type: 'button', className: 'rowx', textContent: '\u00d7', title: 'Delete this row', 'aria-label': 'Delete this row', onclick: () => dropRow(section, row) })))),
+  ]);
+  return el('div', {}, ...editShot(bom, `BOM ${bom.name}`),
+    el('div', { className: 'bomscroll' }, el('table', { className: 'bomtable editing' }, el('thead', {}, head), el('tbody', {}, ...body))),
+    el('div', { className: 'editrow' },
+      ...(bom.sections.length ? [] : [el('button', { type: 'button', className: 'btn small', textContent: '+ Add row', onclick: () => addRow(null) })]),
+      el('button', { type: 'button', className: 'btn small', textContent: '+ Add color', onclick: addColor }),
+      el('span', { className: 'hint', textContent: 'Changes are saved as you type. Press Done editing, then approve the BOMs again.' })));
+}
+
 function bomCard(bom) {
+  const editing = Boolean(bom.editing);
   // The details view is text only. Colors stay in the original screenshot.
   // A text block whose first line is the main one and the rest are secondary.
   const lines = (text, cls = '') => el('div', { className: cls }, ...String(text || '').split('\n').map((s) => s.trim()).filter(Boolean)
@@ -597,8 +733,14 @@ function bomCard(bom) {
     renderBom(true);
   } });
   const buttons = [
-    ...(bom.image ? [el('div', { className: 'segs', role: 'group', 'aria-label': 'BOM view' },
+    ...(bom.image && !editing ? [el('div', { className: 'segs', role: 'group', 'aria-label': 'BOM view' },
       tab('Original', !details, false), tab('Details', details, true))] : []),
+    el('button', { className: `btn small${editing ? ' active' : ''}`, textContent: editing ? 'Done editing' : 'Edit', onclick: () => {
+      bom.editing = !editing;
+      bom.showDetails = true;
+      renderBom(true);
+      if (editing) refreshOpenSheets();
+    } }),
     el('button', { className: 'iconbtn', textContent: '×', title: 'Remove this BOM', 'aria-label': `Remove ${bom.name}`, onclick: async () => {
       if (!(await askBox({ title: 'Remove this BOM?', text: `"${bom.name}" is removed.`, icon: 'trash', tone: 'danger', ok: 'Remove' }))) return;
       boms = boms.filter((b) => b !== bom);
@@ -608,7 +750,7 @@ function bomCard(bom) {
     } }),
   ];
   // Folded to one line when there are several, so the merged table stays in view.
-  const open = bom.open ?? true;   // open until the user folds it
+  const open = editing || (bom.open ?? true);   // open until the user folds it
   return el('div', { className: `bom${open ? '' : ' folded'}` },
     el('div', { className: 'bomhead' },
       foldButton(open, bom.name, () => { bom.open = !open; renderBom(true); }),
@@ -616,7 +758,7 @@ function bomCard(bom) {
         el('span', { className: 'chipmeta', textContent: `${rowCount} rows` }),
         el('span', { className: 'chipmeta', textContent: `${bom.colors.length} colors` })),
       ...buttons),
-    details
+    editing ? bomEditor(bom) : details
       ? el('div', { className: 'bomscroll' }, el('table', { className: 'bomtable' }, el('thead', {}, head), el('tbody', {}, ...body)))
       : el('div', { className: 'bomview' }, el('img', { src: bom.image, className: 'bomimg', alt: `BOM ${bom.name}`, title: 'Click to enlarge', onclick: () => {
         $('viewerBody').replaceChildren(el('img', { src: bom.image, className: 'big', alt: `BOM ${bom.name}` }));
@@ -645,7 +787,7 @@ function renderBom(force = false) {
   $('bomMissing').hidden = !missing.length;
   $('bomMissing').textContent = missing.length
     ? `No uploaded BOM shows the shell fabric for PO color ${missing.join(', ')}. Upload that BOM, or check the color in step 1.` : '';
-  renderMerged();
+  renderPatSummary();
   saveState();
   renderSteps();
 }
@@ -667,7 +809,12 @@ const devRow = (dev) => (rows) => {
 
 // Fabrics the user changed on step 4: 'slot|PO color' -> '1812-5300'. The slot is the fabric of the pattern details.
 const slotOf = (row) => (row.kind === 'shell' ? 'shell' : row.kind === 'lining' ? `int:${row.dev}:${row.code}` : `con:${row.dev}`);
-const fabricFix = (slot, color) => (slot && (sheetValues.fabfix || {})[`${slot}|${digitsOf(color)}`]) || '';
+const oldSlotOf = (slot) => (slot?.startsWith('int:') && patternFabrics().find((f) => f.was && slotOf(f) === slot)?.was) || '';
+const fabricFix = (slot, color) => {
+  if (!slot) return '';
+  const fixes = sheetValues.fabfix || {}, old = oldSlotOf(slot);
+  return fixes[`${slot}|${digitsOf(color)}`] || (old && fixes[`${old}|${digitsOf(color)}`]) || '';
+};
 
 // The BOM column of a PO color (the number may be printed with its name), or null when no BOM has it.
 function bomColumn(color) {
@@ -719,31 +866,6 @@ function fabricGroups(list, pick, slot, suffix = '') {
 const mergedGroups = () => fabricGroups(pos, shellRow, 'shell').groups;
 const shellGroups = (list) => fabricGroups(list, shellRow, 'shell').groups;
 const bomMissing = () => fabricGroups(pos, shellRow, 'shell').missing;
-
-function renderMerged() {
-  const box = $('bomMerged');
-  box.hidden = !(boms.length && mergedGroups().size);
-  if (box.hidden) return renderPatSummary();
-  const sizes = groups()[0].sizes;
-  const merged = mergedGroups();
-  const keys = [...merged.keys()].sort();
-  const cell = (text, cls = '') => el('td', { className: cls, textContent: text });
-  const rowTotal = (g) => (Object.values(g.sizes) as number[]).reduce((a, b) => a + b, 0);
-  const grand = keys.reduce((n, k) => n + rowTotal(merged.get(k)), 0);
-  box.replaceChildren(
-    el('div', { className: 'mhead' }, el('h3', { textContent: 'Merged by the shell fabric-color in the BOM' }),
-      el('span', { className: 'hint', textContent: `${pos.length} rows into ${keys.length} groups` })),
-    el('div', { className: 'scroll' }, el('table', { className: 'mtable' },
-      el('thead', {}, el('tr', {}, el('th', { textContent: 'Fabric-color' }), el('th', { textContent: 'Contracts' }), el('th', { textContent: 'Colors' }),
-        ...sizes.map((s) => el('th', { textContent: s })), el('th', { className: 'total', textContent: 'Total' }))),
-      el('tbody', {}, ...keys.map((k) => {
-        const g = merged.get(k);
-        return el('tr', {}, cell(g.name, 'id'), cell([...g.contracts].sort().join(', '), 'wrap'), cell([...g.colors].sort().join(', '), 'wrap'),
-          ...sizes.map((s) => cell(g.sizes[s] || '')), cell(rowTotal(g), 'total'));
-      })),
-      el('tfoot', {}, el('tr', {}, el('td', { colSpan: 3 + sizes.length, textContent: 'All groups' }), cell(grand, 'total'))))));
-  renderPatSummary();   // the SHELL sheet shows a copy of this table
-}
 
 // A read-only copy of the approved PO table, with its Total row.
 function poTableCopy() {
@@ -1111,7 +1233,7 @@ window.autoPlan = async (reset = false, method = planMethod()) => {
     if (!qty) return { msg: 'The BOM shell row has no Qty, so the most PCS per marker is not known.' };
     maxPcs = most(qty);
     if (maxPcs < 1) return { msg: `The ${table} m table is shorter than one piece (${qty} m).` };
-    reply = await ask({ orders, max_pcs: maxPcs, seconds: 10, method });
+    reply = await ask({ orders, max_pcs: maxPcs, seconds: 10, method, split: true });
     if (reply.error) return { msg: reply.error };
   } else {
     // Each fabric is planned on its own, with the table length and its own Qty. Equal requests are sent once.
@@ -1123,9 +1245,9 @@ window.autoPlan = async (reset = false, method = planMethod()) => {
       const qty = Math.max(...shells.map((i) => fcs[i].qty));
       if (!qty) return { msg: 'The BOM shell row has no Qty, so the most PCS per marker is not known.' };
       if (most(qty) < 1) return { msg: `The ${table} m table is shorter than one piece (${qty} m).` };
-      const answer = await ask({ orders: shells.map((i) => orders[i]), max_pcs: most(qty), seconds: 10, method });
+      const answer = await ask({ orders: shells.map((i) => orders[i]), max_pcs: most(qty), seconds: 10, method, split: true });
       if (answer.error) return { msg: answer.error };
-      for (const m of answer.markers) reply.markers.push({ ratio: m.ratio, plies: fcs.map((_, j) => (shells.includes(j) ? m.plies[shells.indexOf(j)] : 0)), focus: shells[m.focus] });
+      for (const m of answer.markers) reply.markers.push({ ratio: m.ratio, split: m.split, plies: fcs.map((_, j) => (shells.includes(j) ? m.plies[shells.indexOf(j)] : 0)), focus: shells[m.focus] });
       reply.lays += answer.lays;
       reply.finished = answer.finished;
       reply.searched_all = answer.searched_all;
@@ -1169,7 +1291,8 @@ function fillPlan(reply, { reset, method, sizes, fcs, maxPcs }) {
     return [
       { key: `mk|${r}|pl:${focus.d}`, value: String(mk.plies[f]), note: `${head}: ${mk.plies[f]} TOTL PLIS for ${focus.name}` },
       ...used.map((s) => ({ key: `mk|${r}|s${s}`, value: String(mk.ratio[sizes.indexOf(s)]),
-        note: `${head}: ratio breakdown for ${mk.plies[f]} plies (left ÷ ${mk.plies[f]})` })),
+        note: mk.split ? `${head}: ${mk.plies[f]} plies could cut more than fits on the table, so these sizes go in this marker and the rest in another`
+          : `${head}: ratio breakdown for ${mk.plies[f]} plies (left ÷ ${mk.plies[f]})` })),
       ...fcs.map((fc, j) => ({ fc, j })).filter(({ j }) => j !== f && mk.plies[j] > 0)
         .map(({ fc, j }) => ({ key: `mk|${r}|pl:${fc.d}`, value: String(mk.plies[j]), note: `${head}: same marker for ${fc.name}, ${mk.plies[j]} plies` })),
     ];
@@ -1625,15 +1748,14 @@ function sheetBlocks(sheet) {
     else blocks.push(node);
   }
   const issues = coverage();
-  if (issues.length) blocks.unshift(el('div', { className: 'covwarn', role: 'alert' }, el('strong', { textContent: 'Check the colors of the sheets' }),
-    el('ul', {}, ...issues.map((line) => el('li', { textContent: line.text }))), el('span', { textContent: 'Change the colors of the sheets on step 4 of the main page.' })));
+  if (issues.length) blocks.unshift(el('div', { className: 'covwarn', role: 'alert' }, el('strong', { textContent: issuesTitle(issues) }),
+    el('ul', {}, ...issues.map((line) => el('li', { textContent: line.text }))), el('span', { textContent: 'You can fix this on step 4 of the main page.' })));
   return blocks;
 }
 function sheetContentsRaw(sheet) {
   const ready = boms.length && fabricColors().length;
   const title = { shell: 'Shell fabrics', contrast: 'Contrast fabrics', cordura: 'Cordura fabrics', inter: 'Interlining fabrics', mixed: 'Fabrics' }[sheet.kind];
   const wait = () => el('p', { className: 'hint', textContent: 'Upload the BOM with this fabric to see this table.' });
-  const merged = !sheetCtx && !$('bomMerged').hidden ? $('bomMerged').querySelector('table') : null;
   return [
     el('h4', { className: 'subhead', textContent: title }),
     ready ? el('div', { className: 'scroll' }, shellTable(), ...shellNotes()) : el('div', {}, wait(), ...shellNotes()),
@@ -1641,8 +1763,6 @@ function sheetContentsRaw(sheet) {
     ready ? markerPlanArea() : wait(),
     el('h4', { className: 'subhead', textContent: 'Quantities by size' }),
     el('div', { className: 'scroll' }, poTableCopy()),
-    ...(merged ? [el('h4', { className: 'subhead', textContent: $('bomMerged').querySelector('h3').textContent }),
-      el('div', { className: 'scroll' }, merged.cloneNode(true))] : []),
   ];
 }
 
@@ -1652,8 +1772,11 @@ function sheetContentsRaw(sheet) {
 const PAT_PARALLEL = 8;
 let patRunning = 0;
 const patWaiting = [];
-const INTERLINING = /\bint[a-z]*lin/i;   // INTERLINING, INTRLINING, Interlining...
+const INTERLINING = /\bint[a-z]*lin|\binte?r?\.?[\s-]+lin/i;   // INTERLINING, INTRLINING, INTER LINING, INTER-LINING, INT. LINING
 const isInterlining = (row) => row.some((c) => INTERLINING.test(c));
+// What was recognized before 2026-12-17. A row that is interlining only since then was a contrast fabric in jobs
+// saved earlier, and what those jobs keep for it (manual sheets, typed fabrics) is under its contrast slot.
+const INTERLINING_BEFORE = /\bint[a-z]*lin/i;
 const CORDURA = /\bcor?dur?a/i;   // CORDURA, and the ways it gets misspelled: CODURA, CORDUA
 // The rows that need a sheet: they have a fabric article and are not a copy of the header row.
 function fabricRows(pat) {
@@ -1700,6 +1823,16 @@ async function readPat(file, job) {
   renderPats(true);
 }
 
+// What is wrong with the pattern details as they are now, or ''. A row whose FABRIC ARTICAL is its VARIANT was misread.
+function patWarning(pat) {
+  const art = pat.headers.findIndex((h) => /artic/i.test(h)), vary = pat.headers.findIndex((h) => /variant/i.test(h));
+  const plain = (v) => String(v ?? '').replace(/\W/g, '').toLowerCase();
+  if (art >= 0 && vary >= 0 && fabricRows(pat).some((row) => plain(row[art]) === plain(row[vary]))) {
+    return 'The FABRIC ARTICAL numbers look like a copy of the VARIANT column. Compare with the original, and check that no row is missing.';
+  }
+  return /copy of the VARIANT/.test(pat.check || '') ? '' : pat.check || '';
+}
+
 function patCard(pat) {
   const details = pat.showDetails || !pat.image;
   const counted = fabricRows(pat);
@@ -1732,7 +1865,7 @@ function patCard(pat) {
       el('div', { className: 'bomtitle' }, el('strong', { textContent: pat.name }),
         el('span', { className: 'chipmeta', textContent: `${counted.length} fabric rows` }),
         el('span', { className: 'chipmeta', textContent: `${lining} interlining` })),
-      ...(pat.image ? [el('div', { className: 'segs', role: 'group', 'aria-label': 'Pattern view' },
+      ...(pat.image && !editing ? [el('div', { className: 'segs', role: 'group', 'aria-label': 'Pattern view' },
         tab('Original', !details, false), tab('Details', details, true))] : []),
       el('button', { className: `btn small${editing ? ' active' : ''}`, textContent: editing ? 'Done editing' : 'Edit', onclick: () => {
         pat.editing = !editing;
@@ -1746,9 +1879,9 @@ function patCard(pat) {
         dropImages([`pat:${pat.id}`]);
         renderPats(true);
       } })),
-    ...(pat.check ? [el('div', { className: 'patwarn', textContent: `${pat.check} Press Edit to correct a cell or delete a wrong row.` })] : []),
+    ...(patWarning(pat) ? [el('div', { className: 'patwarn', textContent: `${patWarning(pat)} Press Edit to correct a cell, or to add or delete a row.` })] : []),
     details || editing
-      ? el('div', {}, el('div', { className: 'bomscroll' }, table),
+      ? el('div', {}, ...(editing ? editShot(pat, `Pattern details ${pat.name}`) : []), el('div', { className: 'bomscroll' }, table),
         ...(editing ? [el('div', { className: 'editrow' }, el('button', { className: 'btn small', textContent: '+ Add row', onclick: () => {
           pat.rows.push(pat.headers.map(() => ''));
           renderPats(true);
@@ -1779,16 +1912,25 @@ function renderPats(force = false) {
 
 // The interlining question and the sheet count. Called on every edit, so it never redraws the tables.
 function renderPatSummary() {
-  // The question only matters when a screenshot has two or more interlining rows.
-  const needsAsk = interliningQuestion();
+  // Two or more interlining rows must be answered. With one, its own sheet is the default and the CON sheets can be chosen.
+  const needsAsk = interliningAsked(), several = interliningQuestion(), withCon = conForLining();
+  const modes = several ? ['yes', 'no', ...(withCon ? ['con'] : [])] : ['no', 'con'];
   $('patAsk').hidden = !needsAsk;
-  $('patAsk').classList.toggle('needed', needsAsk && !patMerge);
-  document.querySelectorAll('input[name="patMerge"]').forEach((r) => { r.checked = r.value === patMerge; });
+  $('patAsk').classList.toggle('needed', needsAsk && !liningAnswer());
+  document.querySelectorAll('input[name="patMerge"]').forEach((r) => {
+    r.checked = r.value === liningAnswer();
+    r.closest('label').hidden = !modes.includes(r.value);
+    r.closest('label').querySelector('.optlabel').textContent = several
+      ? { yes: 'Merge them into one INTER sheet', no: 'Keep them separate', con: 'Merge them with the CON sheets' }[r.value]
+      : { yes: '', no: 'Its own INTER sheet', con: 'Merge with the CON sheets' }[r.value];
+  });
+  $('patAskSub').textContent = several ? 'How do you make the interlining sheets? Each answer shows the sheets it makes.'
+    : 'Does the interlining get its own sheet, or go on the contrast sheets? Each answer shows the sheets it makes.';
   const showSheets = (box, list) => $(box).replaceChildren(el('span', { className: 'optcount', textContent: `${list.length} sheet${list.length === 1 ? '' : 's'}` }),
     ...list.map((sh) => el('span', { className: `optsheet${sh.lining ? ' lining' : sh.kind === 'cordura' ? ' cordura' : ''}`, textContent: sh.name,
       title: sh.merged ? `${sh.merged} interlining rows in one sheet` : '' })));
-  if (needsAsk) for (const mode of ['yes', 'no']) showSheets(`patOpt_${mode}`, buildSheets(mode).shown);
-  $('patAskNote').textContent = patMerge ? `Selected: ${patMerge === 'yes' ? 'merge the interlining rows' : 'keep them separate'}.` : 'Required. Choose one to see the sheet count.';
+  if (needsAsk) for (const mode of modes) showSheets(`patOpt_${mode}`, buildSheets(mode).shown);
+  $('patAskNote').textContent = liningAnswer() ? `Selected: ${liningText()}.` : 'Required. Choose one to see the sheet count.';
   // Cordura: connected with the CON sheets (a column in each), or its own sheet.
   const cordAsk = cordQuestion();
   $('cordAsk').hidden = !cordAsk;
@@ -1825,7 +1967,9 @@ function patternFabrics() {
       const cell = (i) => String(i >= 0 ? row[i] ?? '' : '').trim();
       const text = `${cell(art)} ${cell(fab)}`;
       const kind = isInterlining(row) ? 'lining' : /shell/i.test(text) ? 'shell' : CORDURA.test(text) ? 'cordura' : 'contrast';
-      return { dev: (cell(art).match(/\d{3,}/) || [''])[0], code: cell(code), kind,
+      const dev = (cell(art).match(/\d{3,}/) || [''])[0];
+      return { dev, code: cell(code), kind,
+        was: kind === 'lining' && !row.some((c) => INTERLINING_BEFORE.test(c)) ? `con:${dev}` : '',
         name: [cell(art), cell(fab)].filter(Boolean).join(' ') || row.filter(Boolean).join(' '),
         type: kind === 'shell' ? 'SH' : kind === 'lining' ? 'INT' : kind === 'cordura' ? 'COD' : 'CON' };
     });
@@ -1845,6 +1989,7 @@ function fabricKinds(cord = cordMerge) {
 // The sheets the app suggests, before the user changes anything.
 function autoSheets(mode, cord) {
   const { shell, lining, contrast, cordura } = fabricKinds(cord);
+  const onCon = mode === 'con' && contrast.length > 0;   // the interlining goes on the CON sheets
   const sheets = [];
   if (shell.length) sheets.push({ id: 'shell', kind: 'shell', name: 'SHELL', merged: 0, lining: false, rows: shell });
   if (contrast.length) {
@@ -1865,11 +2010,12 @@ function autoSheets(mode, cord) {
       const label = main ? `${main}00` : 'NO COLOR';
       used[label] = (used[label] || 0) + 1;
       const name = `CON-${label}${used[label] > 1 ? ` (${used[label]})` : ''}`;
-      sheets.push({ id: `con_${label}_${used[label]}`.replace(/\W/g, ''), kind: 'contrast', name, merged: 0, lining: false, rows: contrast, pos: list });
+      sheets.push({ id: `con_${label}_${used[label]}`.replace(/\W/g, ''), kind: 'contrast', name, merged: 0, lining: false, rows: onCon ? [...contrast, ...lining] : contrast, pos: list });
     }
   }
   // One CORDURA sheet for the order, with a column for every Cordura fabric-color; each has its own markers.
   if (cordura.length) sheets.push({ id: 'cordura', kind: 'cordura', name: 'CORDURA', merged: 0, lining: false, rows: cordura });
+  if (onCon) return sheets;
   if (lining.length > 1 && mode !== 'yes') {
     lining.forEach((f, i) => sheets.push({ id: `inter_${i + 1}`, kind: 'inter', name: `INTER ${f.code || i + 1}`, merged: 0, lining: true, rows: [f] }));
   } else if (lining.length) {
@@ -1884,10 +2030,19 @@ function autoSheets(mode, cord) {
 // (sheetValues.newsheets). A sheet left with no color is not in the list; it is in `hidden`, to bring back.
 // mode: the interlining answer ('yes' merges them); by default the answer given.
 const interliningQuestion = () => pats.some((t) => fabricRows(t).filter(isInterlining).length > 1);
+const conForLining = () => { const k = fabricKinds(); return k.lining.length > 0 && k.contrast.length > 0; };
+const interliningAsked = () => interliningQuestion() || conForLining();
+// The answer that counts now ('' when one is required and not given).
+const liningAnswer = () => {
+  const given = patMerge === 'con' && !conForLining() ? '' : patMerge;
+  return interliningQuestion() ? given : given === 'con' ? 'con' : 'no';
+};
+const liningText = () => (liningAnswer() === 'con' ? 'interlining is merged with the CON sheets'
+  : !interliningQuestion() ? 'interlining has its own sheet' : liningAnswer() === 'yes' ? 'interlining rows merged into one sheet' : 'interlining kept as separate sheets');
 // The Cordura question only matters when there are CON sheets for it to be connected with.
 const cordQuestion = () => { const k = fabricKinds('no'); return k.cordura.length > 0 && k.contrast.length > 0; };
 // Both questions answered (the ones that are asked).
-const patAnswered = () => (!interliningQuestion() || Boolean(patMerge)) && (!cordQuestion() || Boolean(cordMerge));
+const patAnswered = () => Boolean(liningAnswer()) && (!cordQuestion() || Boolean(cordMerge));
 const colorKey = (p) => String(p.color || '').trim();
 const colorsOfList = (list) => [...new Set(list.map(colorKey))].sort();
 function buildSheets(mode = patMerge, cord = cordMerge) {
@@ -1905,7 +2060,8 @@ function buildSheets(mode = patMerge, cord = cordMerge) {
   }
   const kinds = fabricKinds(cord);
   for (const n of Array.isArray(sheetValues.newsheets) ? sheetValues.newsheets : []) {
-    const rows = n.kind === 'shell' ? kinds.shell : n.kind === 'contrast' ? kinds.contrast : n.kind === 'cordura' ? kinds.cordura : kinds.lining;
+    const onCon = mode === 'con' && kinds.contrast.length > 0;
+    const rows = n.kind === 'shell' ? kinds.shell : n.kind === 'contrast' ? [...kinds.contrast, ...(onCon ? kinds.lining : [])] : n.kind === 'cordura' ? kinds.cordura : onCon ? [] : kinds.lining;
     const own = new Set(n.colors);
     const list = pos.filter((p) => own.has(colorKey(p)));
     if (!rows.length || !list.length) continue;
@@ -1933,7 +2089,7 @@ function manualFabrics() {
 function manualSheets() {
   const fabrics = manualFabrics();
   return (Array.isArray(sheetValues.mansheets) ? sheetValues.mansheets : []).map((m) => {
-    const rows = fabrics.filter((f) => (m.slots || []).includes(f.slot)).map((f) => f.row);
+    const rows = fabrics.filter((f) => (m.slots || []).includes(f.slot) || (f.row.was && (m.slots || []).includes(f.row.was))).map((f) => f.row);
     const own = new Set(m.colors || []);
     const kinds = [...new Set(rows.map((r) => (r.kind === 'lining' ? 'inter' : r.kind)))];
     const kind = kinds.length === 1 ? kinds[0] : 'mixed';
@@ -1949,7 +2105,65 @@ const sheetColors = (sheet) => colorsOfList(sheet.pos || pos);
 const colorLabel = (c) => c || '(no color)';
 const pcsOfColors = (colors, list = pos) => list.filter((p) => colors.includes(colorKey(p))).reduce((n, p) => n + rowTotal(p), 0);
 
-// The safety check: for every fabric, every PO color is in exactly one sheet. Returns the lines to show.
+// Fabrics that are in a sheet but have no code, neither from the BOM nor typed: they would be left out of the plan.
+function uncoded(list) {
+  const found = new Map();   // slot -> the fabric and its PO colors without a code
+  for (const sheet of list) {
+    for (const col of sheetCols(sheet)) {
+      for (const color of sheetColors(sheet)) {
+        const own = (sheet.pos || pos).find((p) => colorKey(p) === color);
+        const raw = String(own?.color || '').trim();
+        if (readFabric(raw, col.pick, col.slot)) continue;
+        if (!found.has(col.slot)) found.set(col.slot, { label: col.label, unread: new Set(), noBom: new Set() });
+        found.get(col.slot)[bomColumn(raw) ? 'unread' : 'noBom'].add(color);
+      }
+    }
+  }
+  const where = (set) => `PO color ${[...set].map(colorLabel).join(', ')}, ${pcsOfColors([...set]).toLocaleString()} pcs`;
+  return [...found.values()].flatMap(({ label, unread, noBom }) => [
+    ...(unread.size ? [`${label} is not found in the BOM (${where(unread)}), so it would not be in the marker plan. Check the number, or type the code in its box on step 4.`] : []),
+    ...(noBom.size ? [`${label}: no uploaded BOM has this color (${where(noBom)}), so it would not be in the marker plan. Upload that BOM, or type the code in its box on step 4.`] : []),
+  ].map((text) => ({ text, fabric: true })));
+}
+// Fabrics the BOM has for a PO color that no row of the pattern details leads to: a row was misread or is missing.
+// Counted per article: 1514 with two colors in the BOM and one in the sheets has one left over. A color the user
+// typed over is still one for one.
+function unusedBom(list) {
+  const found = new Map();   // fabric-color -> what the BOM says about it, and the PO colors
+  const fabrics = manualFabrics();
+  for (const color of colorsOfList(pos)) {
+    const raw = String(pos.find((p) => colorKey(p) === color)?.color || '').trim();
+    const at = bomColumn(raw);
+    if (!at) continue;
+    const used = new Map();   // article -> its colors that are accounted for
+    const note = (read) => { if (read) used.set(read.dev, (used.get(read.dev) || new Set()).add(read.code)); };
+    for (const sheet of list) if (sheetColors(sheet).includes(color)) for (const col of sheetCols(sheet)) note(readFabric(raw, col.pick, col.slot));
+    for (const f of fabrics) note(readFabric(raw, f.slot === 'shell' ? shellRow : devRow(f.row.dev), f.slot));
+    const inBom = new Map();   // article -> color -> its first row
+    for (const row of at.rows) {
+      const dev = devOf(row), code = digitsOf(row.cells[at.col]?.code);
+      if (!dev || !code || !/\d\s*(m|cm|mm)\b/i.test(row.qty || '') || !qtyMeters(row.qty)) continue;
+      if (!inBom.has(dev)) inBom.set(dev, new Map());
+      if (!inBom.get(dev).has(code)) inBom.get(dev).set(code, row);
+    }
+    for (const [dev, codes] of inBom) {
+      const have = used.get(dev) || new Set();
+      if (have.size >= codes.size) continue;
+      for (const [code, row] of codes) {
+        if (have.has(code)) continue;
+        const key = `${dev}-${code}`;
+        if (!found.has(key)) found.set(key, { about: [...String(row.placement || '').split('\n').map((s) => s.trim()).filter(Boolean), String(row.qty).trim()].join(', '), colors: new Set() });
+        found.get(key).colors.add(color);
+      }
+    }
+  }
+  return [...found].map(([key, { about, colors }]) => ({ fabric: true,
+    text: `${key} (${about}) is in your BOM but not in any sheet (PO color ${[...colors].map(colorLabel).join(', ')}), so it would not be cut. Check the pattern details in step 3 for a wrong or missing row.` }));
+}
+const issuesTitle = (issues) => (issues.every((line) => line.fabric) ? 'Check the fabrics of the sheets' : issues.some((line) => line.fabric) ? 'Check the sheets' : 'Check the colors of the sheets');
+
+// The safety check: for every fabric, every PO color is in exactly one sheet, and every fabric in a sheet has a code.
+// Returns the lines to show.
 function coverage(list = sheetList()) {
   const kinds = fabricKinds();
   const groups = [];
@@ -1975,7 +2189,7 @@ function coverage(list = sheetList()) {
       colors: missing, sheets: holders });
     for (const { c, names } of twice) lines.push({ text: `${label}: PO color ${colorLabel(c)} is in ${names.length} sheets (${names.join(', ')}), so it would be cut ${names.length} times.`, colors: [c] });
   }
-  return lines;
+  return [...lines, ...uncoded(list), ...unusedBom(list)];
 }
 
 // Only the sheet names are shown here; clicking one opens that sheet in a pop-up window.
@@ -1993,10 +2207,10 @@ function renderSheetTabs(sheets) {
   else if (!sheets.length && !manForm) manForm = freshManForm();
   const blocks = sheets.map((s, i) => {
     const [tone, kind] = sheetTone(s);
-    const card = el('button', { className: `stab sheetcard ${tone}`, title: `Open ${s.name} in a new tab`, onclick: () => openSheet(s, i, sheets.length) },
+    const card = el('button', { className: `stab sheetcard ${tone}${sheetIsDone(s) ? ' done' : ''}`, title: `Open ${s.name} in a new tab`, onclick: () => openSheet(s, i, sheets.length) },
       el('span', { className: 'scicon', innerHTML: icon(kind === 'Interlining' ? 'layers' : 'step4') }),
       el('span', { className: 'sctext' }, el('span', { className: 'scname', textContent: s.name }),
-        el('span', { className: 'scmeta', textContent: `${kind}${s.merged ? ` · ${s.merged} rows merged` : ''} · sheet ${i + 1}${s.added ? ' · added by you' : s.edited ? ' · colors changed' : ''} · open` })),
+        el('span', { className: 'scmeta', textContent: `${kind}${s.merged ? ` · ${s.merged} rows merged` : ''} · sheet ${i + 1}${s.added ? ' · added by you' : s.edited ? ' · colors changed' : ''} · ${sheetIsDone(s) ? 'done' : 'open'}` })),
       el('span', { className: 'scgo', innerHTML: icon('arrow') }));
     return el('section', { className: 'sheetblock' }, card, colorLine(s), sheetFabricBoxes(s));
   });
@@ -2004,7 +2218,7 @@ function renderSheetTabs(sheets) {
   const issues = coverage(sheets);
   const choiceLine = (text) => el('div', { className: 'choiceline' }, el('span', { textContent: `${text} (chosen in step 3)` }),
     el('button', { type: 'button', className: 'link', textContent: 'Change', onclick: () => goStep(3) }));
-  const choice = el('div', {}, ...(interliningQuestion() && patMerge ? [choiceLine(`Interlining: ${patMerge === 'yes' ? 'merged into one sheet' : 'kept as separate sheets'}`)] : []),
+  const choice = el('div', {}, ...(interliningAsked() && liningAnswer() ? [choiceLine(liningText().replace(/^./, (c) => c.toUpperCase()))] : []),
     ...(cordQuestion() && cordMerge ? [choiceLine(`Cordura: ${cordMerge === 'yes' ? 'connected with the CON sheets' : 'on its own sheet'}`)] : []));
   const formOpen = manual ? Boolean(manForm) : Boolean(newForm);
   $('patTabs').replaceChildren(
@@ -2153,14 +2367,14 @@ function colorLine(sheet) {
 // The safety check, on screen: everything is fine, or what would be missed or cut twice.
 function coverageBox(issues) {
   if (!issues.length) return el('div', { className: 'covok', role: 'status', textContent: '✓ Every PO color is in exactly one sheet for each fabric.' });
-  return el('div', { className: 'covwarn', role: 'alert' }, el('strong', { textContent: 'Check the colors of the sheets' }),
+  return el('div', { className: 'covwarn', role: 'alert' }, el('strong', { textContent: issuesTitle(issues) }),
     el('ul', {}, ...issues.map((line) => el('li', {}, el('span', { textContent: line.text }),
       ...(line.sheets || []).slice(0, 3).map((s) => el('button', { type: 'button', className: 'btn small', textContent: `Add to ${s.name}`, onclick: () => addColors(s, line.colors) }))))));
 }
 
 function colorsChanged() {
   saveState();
-  renderMerged();   // the sheet list and this page
+  renderPatSummary();
   refreshOpenSheets();
 }
 // Keeps the colors of a sheet (an empty list takes an app sheet out, and deletes one the user added).
@@ -2244,7 +2458,7 @@ async function restoreSheet(sheet) {
 const KIND_NAMES = { shell: ['Shell', 'SHELL'], contrast: ['Contrast', 'CON'], cordura: ['Cordura', 'CORDURA'], inter: ['Interlining', 'INTER'] };
 function kindsAvailable() {
   const k = fabricKinds();
-  return ['shell', 'contrast', 'cordura', 'inter'].filter((x) => (x === 'shell' ? k.shell : x === 'contrast' ? k.contrast : x === 'cordura' ? k.cordura : k.lining).length);
+  return ['shell', 'contrast', 'cordura', 'inter'].filter((x) => (x === 'shell' ? k.shell : x === 'contrast' ? k.contrast : x === 'cordura' ? k.cordura : liningAnswer() === 'con' ? [] : k.lining).length);
 }
 function freeName(kind) {
   const taken = new Set([...buildSheets().shown, ...buildSheets().hidden].map((s) => s.name.toLowerCase()));
@@ -2312,10 +2526,11 @@ function newSheetForm() {
 }
 
 // The fabrics of one sheet: one box per fabric-color, filled from the BOM. A wrong one is typed over.
+const sheetCols = (sheet) => [...(slotsOf(sheet).includes('shell') ? [{ label: 'Main fabric', slot: 'shell', pick: shellRow, main: true }] : []),
+  ...sheet.rows.filter((r) => sheet.kind !== 'shell' && r.kind !== 'shell').sort((a, b) => a.dev.localeCompare(b.dev))
+    .map((r) => ({ label: r.kind === 'lining' && r.code ? `${r.name} · ${r.code}` : r.name, slot: slotOf(r), pick: devRow(r.dev), main: false }))];
 function sheetFabricBoxes(sheet) {
-  const cols = [...(slotsOf(sheet).includes('shell') ? [{ label: 'Main fabric', slot: 'shell', pick: shellRow, main: true }] : []),
-    ...sheet.rows.filter((r) => sheet.kind !== 'shell' && r.kind !== 'shell').sort((a, b) => a.dev.localeCompare(b.dev))
-      .map((r) => ({ label: r.kind === 'lining' && r.code ? `${r.name} · ${r.code}` : r.name, slot: slotOf(r), pick: devRow(r.dev) }))];
+  const cols = sheetCols(sheet);
   const list = sheet.pos || pos;
   const colors = [...new Set(list.map((p) => String(p.color || '').trim()))].sort();
   const boxes = cols.flatMap((col) => {
@@ -2374,6 +2589,9 @@ function showCompare(open) {
   document.body.classList.toggle('split', open);   // the page and the pane move with a transition (see the styles)
   document.querySelectorAll('.cmpbtn').forEach((b) => { b.textContent = open ? 'Hide POs and BOMs' : 'View POs and BOMs side by side'; b.setAttribute('aria-pressed', String(open)); });
 }
+// It closes when the user leaves the Create job page, or goes back to the single / multiple choice.
+window.addEventListener('hashchange', () => { if (compareOpen() && !/^#\/?create$/.test(location.hash)) showCompare(false); });
+window.addEventListener('jobmode', () => { if (compareOpen() && $('flow').hidden) showCompare(false); });
 function drawCompare(force = false) {
   const pane = $('cmpPane');
   const list = [...pos].sort(byContract);
@@ -2416,7 +2634,8 @@ function drawCompare(force = false) {
 // Keeps the user's fabric for these PO colors ('' or the BOM's own value: nothing to keep), then redraws.
 function setFabric(col, colors, value) {
   const fixes = { ...(sheetValues.fabfix || {}) };
-  for (const color of colors) delete fixes[`${col.slot}|${digitsOf(color)}`];
+  const old = oldSlotOf(col.slot);
+  for (const color of colors) for (const slot of [col.slot, ...(old ? [old] : [])]) delete fixes[`${slot}|${digitsOf(color)}`];
   for (const color of value ? colors : []) {
     const at = bomColumn(color), read = readFabric(color, col.pick);
     // Confirming the main row where the BOM did not say which is main is kept, so the warning goes.
@@ -2425,7 +2644,7 @@ function setFabric(col, colors, value) {
   }
   sheetValues.fabfix = fixes;
   saveState();
-  renderMerged();   // the merged table, the sheet list and this page
+  renderPatSummary();
   refreshOpenSheets();
 }
 
@@ -2447,7 +2666,7 @@ function refreshOpenSheets() {
 // It uses only its own document, so the sheet tabs get a copy of it (see openSheet).
 // o: { title, text, list: [..], listTitle, ok, cancel, tone: 'green' | 'amber' | 'danger' | 'info', icon }
 // With choices: [{ value, title, text, tag }] (and value: the one chosen at first) the main button returns the
-// value of the chosen one.
+// value of the chosen one. With listFirst the list is shown above the choices.
 function askBox(o) {
   const ICONS = {
     switch: '<path d="M21 12a9 9 0 0 0-15-6.7L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15 6.7l3-2.7"/><path d="M16 16h5v5"/>',
@@ -2470,8 +2689,9 @@ function askBox(o) {
     box.append(icon, title);
     if (o.text) box.append(make('p', '', o.text));
     const radios = [];
+    let group = null;
     if (o.choices) {
-      const group = make('div', 'askchoices');
+      group = make('div', 'askchoices');
       group.setAttribute('role', 'radiogroup'); group.setAttribute('aria-labelledby', 'asktitle');
       for (const c of o.choices) {
         const label = make('label', 'askchoice');
@@ -2484,7 +2704,7 @@ function askBox(o) {
         group.append(label);
         radios.push(radio);
       }
-      box.append(group);
+      if (!o.listFirst) box.append(group);
     }
     if (o.list && o.list.length) {
       if (o.listTitle) box.append(make('div', 'asklisttitle', o.listTitle));
@@ -2492,6 +2712,7 @@ function askBox(o) {
       o.list.forEach((item) => ul.append(make('li', '', item)));
       box.append(ul);
     }
+    if (group && o.listFirst) box.append(group);
     const buttons = make('div', 'askbtns');
     const ok = make('button', 'askok', o.ok || 'OK'); ok.type = 'button';
     const cancel = o.cancel === null ? null : make('button', 'askcancel', o.cancel || 'Cancel');
@@ -2549,6 +2770,17 @@ document.addEventListener('click', async (e) => {
   label.textContent = res.ok ? 'Downloaded ✓' : was;
   if (res.ok) setTimeout(() => { label.textContent = was; }, 1800);
   else askBox({ title: 'Download failed', text: res.msg, cancel: null, tone: 'amber', icon: 'warn' });
+});
+// Done on this sheet, and Finish job: the main page does it.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.donebtn');
+  if (!b) return;
+  if (!window.opener || window.opener.closed || !window.opener.sheetDone) {
+    askBox({ title: 'The main page is closed', text: 'Open the main page again, then open this sheet from there.', cancel: null, tone: 'amber', icon: 'warn' });
+    return;
+  }
+  if (window.planBusy && window.planBusy()) return;   // Auto plan is still filling the plan
+  window.opener.sheetDone(window, b.dataset.done);
 });
 // The sheet tabs at the top: show another sheet in this same tab.
 document.addEventListener('click', (e) => {
@@ -3479,7 +3711,7 @@ const sheetKpis = (sheet) => inSheet(sheet, () => {
 function sheetNav(sheets, current) {
   return el('div', { className: 'sheettabs sheetnav' }, el('div', { className: 'tabbar', role: 'group', 'aria-label': 'Sheets' },
     ...sheets.map((s, i) => {
-      const b = el('button', { type: 'button', className: `stab ${sheetTone(s)[0]}${i === current ? ' on' : ''}`, textContent: s.name,
+      const b = el('button', { type: 'button', className: `stab ${sheetTone(s)[0]}${i === current ? ' on' : ''}${sheetIsDone(s) ? ' done' : ''}`, textContent: s.name,
         title: i === current ? `${s.name} (open now)` : `Show ${s.name}` });
       b.dataset.sheet = String(i);
       if (i === current) b.setAttribute('aria-current', 'page');
@@ -3493,6 +3725,90 @@ function dlButton(which, text, title) {
   b.dataset.dl = which;
   return b;
 }
+
+// ---- finishing: Done on each sheet, then Finish job (see knowledge/saved-jobs.md) ----
+function sheetIsDone(sheet) { return Boolean(sheetValues.sheetsdone?.[sheet.id]); }
+function doneButtons() {
+  const make = (act, text) => {
+    const b = el('button', { type: 'button', className: 'donebtn', textContent: text });
+    b.dataset.done = act;
+    return b;
+  };
+  return [make('sheet', 'Done'), make('finish', 'Finish job')];
+}
+function paintDone(tab, sheet) {
+  const on = sheetIsDone(sheet), all = sheetList().every(sheetIsDone);
+  tab.document.querySelectorAll('.donebtn').forEach((b) => {
+    if (b.dataset.done === 'finish') { b.hidden = !all; return; }
+    b.classList.toggle('on', on);
+    b.textContent = on ? '✓ Done · Undo' : 'Done';
+    b.title = on ? 'This sheet is done. Press to take that back.' : 'Press when the marker plan of this sheet is finished';
+  });
+  tab.document.querySelector('.donebar span').textContent = on ? 'This sheet is done.' : 'Finished the marker plan of this sheet?';
+}
+function markJob(done) {
+  return fetch(`/api/jobs/${openJobId()}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ done }) });
+}
+async function finishJob(tab) {
+  const saved = (await flush()) && openJobId() && (await markJob(true).then((r) => r.ok, () => false));
+  if (!saved) return void tab.askBox({ title: 'The job could not be finished', text: 'It could not be saved just now. Check that the app is running and press Finish job again.', cancel: null, tone: 'amber', icon: 'warn' });
+  window.startNewJob();   // the finished job leaves the page; it is in the jobs table
+  detach();
+  sessionStorage.removeItem('jobMode');
+  history.replaceState(null, '', '#/create');
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+// Before a job is finished: with the Excel file of all sheets, or without it. All sheets done is not all work done
+// (a fabric or a PO color can be in no sheet at all), so what is wrong is listed in the same question.
+let finishing = false;
+async function askToFinish(tab, list) {
+  const issues = coverage(list);
+  const answer = await tab.askBox({
+    ...(issues.length
+      ? { title: issues.every((line) => line.fabric) ? 'Check the fabrics first' : 'Not everything is in a sheet', text: 'Fix this first, or finish the job as it is.',
+        listTitle: 'Check this', list: issues.map((line) => line.text), listFirst: true, ok: 'Finish anyway', tone: 'amber', icon: 'warn' }
+      : { title: 'All sheets are done', text: 'Finish the job? It goes to your jobs table on Create job, where Edit opens it again.', ok: 'Finish job', tone: 'green' }),
+    cancel: 'Not yet', value: 'download',
+    choices: [
+      { value: 'download', title: 'Download all sheets and finish', text: 'One Excel file with all marker sheets, the PO, the BOM and the pattern details.' },
+      { value: 'skip', title: 'Finish without downloading', text: 'You can download it later: open the job again with Edit.' }],
+  });
+  if (!answer || finishing) return;
+  finishing = true;
+  try {
+    if (answer === 'download') {
+      const res = await window.downloadSheets(tab, true);
+      if (!res.ok) return void tab.askBox({ title: 'Download failed', text: `${res.msg} The job is not finished yet. Press Finish job to try again.`, cancel: null, tone: 'amber', icon: 'warn' });
+      await new Promise((resolve) => setTimeout(resolve, 1000));   // finishing closes this tab: let the browser take the file first
+    }
+    await finishJob(tab);
+  } finally { finishing = false; }
+}
+// Called from a sheet tab: act is 'sheet' (Done, or Undo) or 'finish'.
+window.sheetDone = async (tab, act) => {
+  if (finishing) return;
+  const list = sheetList();
+  const i = list.findIndex((s) => s.id === tab.sheetId);
+  if (i < 0) return;
+  const sheet = list[i];
+  if (act === 'finish') {
+    if (list.every(sheetIsDone)) await askToFinish(tab, list);
+    return;
+  }
+  const done = (sheetValues.sheetsdone ||= {});
+  const was = Boolean(done[sheet.id]);
+  if (was) delete done[sheet.id]; else done[sheet.id] = true;
+  saveState();
+  renderSheetTabs(sheetList());
+  tab.showSheet(i);
+  if (was) { if (openJobId()) markJob(false).catch(() => {}); return; }
+  const next = [...list.keys()].map((k) => (i + 1 + k) % list.length).find((k) => !sheetIsDone(list[k]));
+  if (next === undefined) {
+    await askToFinish(tab, list);
+  } else if (await tab.askBox({ title: `${sheet.name} is done`, text: `Next sheet: ${list[next].name}`, ok: `Open ${list[next].name}`, cancel: 'Stay here', tone: 'green' })) {
+    tab.showSheet(next);
+  }
+};
 
 // ---- Excel download of the sheets ----
 // What a sheet shows, read from its drawn tables: text, merged cells, fills, text colors, bold
@@ -3659,10 +3975,17 @@ function openSheet(sheet, index, count) {
       el('a', { className: 'shhome', href: '/', title: 'Home: step 1, POs', textContent: 'Marker Making' }), el('span', { textContent: ' / Marker sheets' })), el('h1', { textContent: sheet.name }), el('small', { textContent: sub })),
     el('div', { className: 'dlbtns', role: 'group', 'aria-label': 'Download Excel' },
       dlButton('one', 'Download this sheet', 'Download this sheet as an Excel file'),
-      dlButton('all', 'Download all sheets', 'Download every sheet as one Excel file, one worksheet per sheet'))));
+      dlButton('all', 'Download all sheets', 'Download every sheet as one Excel file, one worksheet per sheet'),
+      ...doneButtons())));
   const main = el('main', { className: 'sheetpage' }, sheetNav(sheetList(), index), sheetKpis(sheet), el('section', { className: 'card' },
-    el('div', { className: 'tabpanel' }, ...sheetContents(sheet))));
-  const styles = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map((s) => s.outerHTML).join('');
+    el('div', { className: 'tabpanel' }, ...sheetContents(sheet))),
+    el('div', { className: 'donebar' }, el('span'), ...doneButtons()));
+  // The styles go in as text, from what this page has already loaded. A link to the stylesheet file would break
+  // after the app is updated: the file gets a new name, and this page may still be the old one.
+  const css = [...document.styleSheets].map((s) => {
+    try { return [...s.cssRules].map((r) => r.cssText).join('\n'); } catch { return ''; }
+  }).join('\n');
+  const styles = `<style>${css.replace(/<\/style/gi, '<\\/style')}</style>`;
   const title = el('title', { textContent: `${sheet.name} - Marker Making` }).outerHTML;
   tab.currentSheet = index;
   tab.sheetId = sheet.id;
@@ -3671,6 +3994,7 @@ function openSheet(sheet, index, count) {
   tab.document.open();
   tab.document.write(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${title}${styles}</head><body class="sheetbody">${head.outerHTML}${main.outerHTML}<script>${askBox.toString()}\n${SHEET_TAB_SCRIPT}\n(${markerGrid.toString()})();<\/script></body></html>`);
   tab.document.close();
+  paintDone(tab, sheet);
   tab.sheetMain = sheetApi(tab);
   // The sheet tab draws itself again with this (after the rows are moved).
   tab.sheetPanel = () => sheetContents(sheet).map((node) => node.outerHTML).join('');
@@ -3693,6 +4017,7 @@ function openSheet(sheet, index, count) {
     tile.className = `shicon shhome ${tone}`;
     tile.innerHTML = icon(kind === 'Interlining' ? 'layers' : 'step4');
     d.querySelector('.tabpanel').innerHTML = tab.sheetPanel();
+    paintDone(tab, next);
     if (tab.sheetChanged) tab.sheetChanged();
     tab.scrollTo(0, 0);
   };
@@ -3700,15 +4025,18 @@ function openSheet(sheet, index, count) {
 
 document.querySelectorAll('input[name="patMerge"]').forEach((r) => {
   r.onchange = async () => {
-    const before = patMerge;
+    const before = liningAnswer();
+    let changed = [];
     if (before && before !== r.value) {
       const now = buildSheets(before).shown, next = buildSheets(r.value).shown;
-      const ok = await askBox({ title: r.value === 'yes' ? 'Merge the interlining sheets?' : 'Keep the interlining sheets separate?',
+      changed = next.filter((s) => now.some((x) => x.id === s.id && slotsOf(x).join() !== slotsOf(s).join()));
+      const ok = await askBox({ title: r.value === 'con' ? 'Merge interlining with the CON sheets?' : !interliningQuestion() ? 'Give interlining its own sheet?' : r.value === 'yes' ? 'Merge the interlining sheets?' : 'Keep the interlining sheets separate?',
         text: `The sheets change from ${now.length} to ${next.length}. Sheet tabs that are open show the new list when you switch sheets.`,
         listTitle: 'The sheets after the change', list: next.map((sh) => sh.name),
         ok: 'Change the sheets', cancel: 'Keep as it is', tone: 'amber', icon: 'warn' });
       if (!ok) { document.querySelectorAll('input[name="patMerge"]').forEach((x) => { x.checked = x.value === before; }); return; }
     }
+    for (const s of changed) delete sheetValues.sheetsdone?.[s.id];
     patMerge = r.value; renderPats();
   };
 });
@@ -3771,7 +4099,7 @@ function kpi(name, tone, label, value, sub = '') {
       el('b', { className: 'kpivalue', textContent: String(value) }),
       sub ? el('span', { className: 'kpisub', textContent: sub }) : ''));
 }
-const CHART_TONES = ['#b23a48', '#3b82c4', '#8b5cc7', '#d98a1c', '#d4537e', '#1d9e9a', '#6b7a72', '#a3c43a', '#e0603a', '#5b5fd6', '#c9a227', '#9c4f8f'];
+const CHART_TONES = ['#6366f1', '#3b82c4', '#8b5cc7', '#d98a1c', '#d4537e', '#1d9e9a', '#6b7a72', '#a3c43a', '#e0603a', '#5b5fd6', '#c9a227', '#9c4f8f'];
 // Pieces by size, one stacked bar per size, one color per PO.
 function renderChart() {
   const rows = [...pos].sort(byContract);
@@ -3813,7 +4141,7 @@ function renderKpis() {
   $('kpis3').replaceChildren(...(pats.length ? [
     kpi('step3', 'blue', 'Pattern files', pats.length, pats.map((t) => t.name).join(' · ').slice(0, 60)),
     kpi('layers', 'purple', 'Fabric rows', fab.length - lining, 'shell, contrast and others'),
-    kpi('palette', 'amber', 'Interlining rows', lining, lining > 1 ? (patMerge ? (patMerge === 'yes' ? 'merged into one sheet' : 'kept separate') : 'answer the question below') : ''),
+    kpi('palette', 'amber', 'Interlining rows', lining, interliningAsked() ? (liningAnswer() ? (liningAnswer() === 'con' ? 'with the CON sheets' : !interliningQuestion() ? 'own sheet' : liningAnswer() === 'yes' ? 'merged into one sheet' : 'kept separate') : 'answer the question below') : ''),
     ready ? kpi('step4', 'green', 'Sheets needed', buildSheets().shown.length, 'SHELL, contrast colors, interlining') : kpi('alert', 'warn', 'Sheets needed', '?', 'answer the questions below'),
   ] : []));
   const pcs = pos.reduce((n, p) => n + rowTotal(p), 0);
@@ -3849,11 +4177,11 @@ function stepStates() {
 }
 function renderSteps() {
   if (!restored) return;
-  if (compareOpen()) drawCompare();
   if (bomApproval && !isBomApproved()) { bomApproval = null; bomNote = 'Approval was withdrawn because the BOMs changed. Approve them again.'; }
   if (patApproval && !isPatApproved()) { patApproval = null; patNote = 'Approval was withdrawn because the pattern details changed. Approve them again.'; }
   const st = stepStates();
   if (!st[step] || !st[step].open) step = [4, 3, 2, 1].find((n) => st[n].open);
+  if (compareOpen()) { if (step === 4) drawCompare(); else showCompare(false); }   // the split view is for the marker sheets only
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const pcs = pos.reduce((n, p) => n + rowTotal(p), 0);
   const sheets = st[3].read ? sheetList().length : 0;
@@ -3868,7 +4196,7 @@ function renderSteps() {
       : st[3].done ? `${plural(sheets, 'sheet')} needed · approved` : st[3].read ? `${plural(sheets, 'sheet')} needed · not approved yet`
       : st[3].ask ? 'Answer the questions' : 'Upload pattern details',
     4: !st[4].open ? 'After the pattern details are approved'
-      : `${plural(sheets, 'sheet')} ready to open${coverage().length ? ' · check the colors' : ''}`,
+      : `${plural(sheets, 'sheet')} ready to open${coverage().length ? ' · check the warning' : ''}`,
   };
   const notes = {
     2: st[2].done ? 'Approved. Next: the pattern details.' : st[2].read ? (bomNote || 'Check the BOMs against the originals, then approve them to go on.') : boms.length ? 'Upload the BOM that has the missing color to go on.' : 'Upload the BOM screenshots to go on.',

@@ -63,6 +63,11 @@ def check_login(username, password):
         return row
 
 
+def find_by_username(username):
+    with connect() as conn:
+        return conn.execute(f"SELECT {PUBLIC} FROM users WHERE lower(username) = lower(%s)", (username,)).fetchone()
+
+
 def get_active(user_id):
     with connect() as conn:
         return conn.execute(f"SELECT {PUBLIC} FROM users WHERE id = %s AND active", (user_id,)).fetchone()
@@ -71,6 +76,19 @@ def get_active(user_id):
 def list_users():
     with connect() as conn:
         return conn.execute(f"SELECT {PUBLIC} FROM users ORDER BY lower(username)").fetchall()
+
+
+def factories():
+    """Country -> the names of its factories, from the master tables (masters.py). What a user can belong to."""
+    with connect() as conn:
+        rows = conn.execute("""SELECT c.name AS country, f.name AS factory FROM countries c
+                               LEFT JOIN factories f ON f.country_id = c.id ORDER BY c.id, f.id""").fetchall()
+    out = {}
+    for row in rows:
+        out.setdefault(row["country"], [])
+        if row["factory"]:
+            out[row["country"]].append(row["factory"])
+    return out
 
 
 def _clean(data, creating):
@@ -91,12 +109,15 @@ def _clean(data, creating):
             raise BadUser("That email address does not look right.")
         out["email"] = email
     # Required for a new user. Users made before these fields existed can still be edited with them empty.
-    for field in ("factory", "country"):
-        if creating or field in data:
-            value = str(data.get(field) or "").strip()
-            if (creating and not value) or len(value) > 80:
-                raise BadUser(f"Enter the user's {field} (up to 80 characters).")
-            out[field] = value
+    if creating or "factory" in data or "country" in data:
+        country, factory = str(data.get("country") or ""), str(data.get("factory") or "")
+        if creating or country or factory:
+            known = factories()
+            if country not in known:
+                raise BadUser("Choose the user's country.")
+            if factory not in known[country]:
+                raise BadUser("Choose the user's factory.")
+        out["country"], out["factory"] = country, factory
     if creating or "role" in data:
         if data.get("role") not in ROLES:
             raise BadUser("Choose a role: " + ", ".join(ROLES) + ".")

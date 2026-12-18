@@ -34,7 +34,11 @@ from bom_vlm import extract_bom  # noqa: E402
 from pattern_vlm import extract_pattern  # noqa: E402
 from openrouter_vlm import configured, extract_po  # noqa: E402
 from parse_po import parse_po  # noqa: E402
+import activity  # noqa: E402
 import db  # noqa: E402
+import jobs  # noqa: E402
+import masters  # noqa: E402
+import spend  # noqa: E402
 from marker_planner import plan_markers  # noqa: E402
 
 PORT = int(os.environ.get("PORT", 3000))
@@ -66,7 +70,7 @@ def only_this_computer():
 PUBLIC = ("/login", "/api/login", "/assets/")
 # Roles: Administrator does everything; Marker creator makes jobs and markers; Dashboard viewer only looks at the dashboard.
 JOB_ROLES = ("Administrator", "Marker creator")
-ANY_ROLE_API = ("/api/me", "/api/logout", "/api/status", "/api/users")   # /api/users is checked by admin_only
+ANY_ROLE_API = ("/api/me", "/api/logout", "/api/status", "/api/guide/", "/api/users")   # /api/users is checked by admin_only
 
 
 @app.before_request
@@ -81,6 +85,8 @@ def require_sign_in():
             return jsonify(error="The user database is not reachable."), 503
         if g.user:
             needs_jobs = request.path == "/nesting" or (request.path.startswith("/api/") and not request.path.startswith(ANY_ROLE_API))
+            if request.method == "GET" and request.path in ("/api/jobs", "/api/jobs/stats"):   # read-only, for the Dashboard: every role
+                needs_jobs = False
             if needs_jobs and g.user["role"] not in JOB_ROLES:
                 if request.path.startswith("/api/"):
                     return jsonify(error="Your role cannot create jobs or markers."), 403
@@ -92,11 +98,14 @@ def require_sign_in():
     return redirect("/login")
 
 
+app.register_blueprint(jobs.bp)   # saved jobs: /api/jobs
+
+
 def admin_only(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if g.user["role"] != "Administrator":
-            return jsonify(error="Only an administrator can manage users."), 403
+            return jsonify(error="Only an administrator can do this."), 403
         return view(*args, **kwargs)
     return wrapped
 
@@ -117,12 +126,15 @@ def login():
     except psycopg.Error:
         return jsonify(error="The user database is not reachable."), 503
     if not row:
+        activity.record("Sign in", "Tried to sign in with a wrong password",
+                        user=db.find_by_username(str(data.get("username", "")).strip()))
         FAILED[request.remote_addr] = (count + 1 if time.time() - last < 60 else 1, time.time())
         return jsonify(error="Wrong username or password."), 401
     FAILED.pop(request.remote_addr, None)
     session.clear()
     session["uid"] = row["id"]
     session.permanent = bool(data.get("remember"))
+    activity.record("Sign in", "Signed in", user=row)
     return jsonify(ok=True)
 
 
@@ -135,40 +147,129 @@ def me():
 @app.get("/api/users")
 @admin_only
 def users_list():
-    return jsonify(users=[public_user(u) for u in db.list_users()], roles=list(db.ROLES))
+    return jsonify(users=[public_user(u) for u in db.list_users()], roles=list(db.ROLES), factories=db.factories())
 
 
 @app.post("/api/users")
 @admin_only
 def users_create():
     try:
-        return jsonify(user=public_user(db.create_user(request.get_json(force=True, silent=True) or {}))), 201
+        row = db.create_user(request.get_json(force=True, silent=True) or {})
     except db.BadUser as error:
         return jsonify(error=str(error)), 400
+    activity.record("Users", f"Added user {row['name']} ({row['username']}) as {row['role']}")
+    return jsonify(user=public_user(row)), 201
 
 
 @app.patch("/api/users/<int:user_id>")
 @admin_only
 def users_update(user_id):
+    data = body()
+    before = next((u for u in db.list_users() if u["id"] == user_id), None)
     try:
-        row = db.update_user(user_id, request.get_json(force=True, silent=True) or {}, g.user["id"])
+        row = db.update_user(user_id, data, g.user["id"])
     except db.BadUser as error:
         return jsonify(error=str(error)), 400
+    if row and before:
+        changes = [f"{key} to {row[key] or 'empty'}" for key in ("username", "name", "email", "country", "factory", "role")
+                   if row[key] != before[key]]
+        if row["active"] != before["active"]:
+            changes.append("activated" if row["active"] else "deactivated")
+        if data.get("password"):
+            changes.append("new password")
+        if changes:
+            activity.record("Users", f"Changed user {before['name']} ({before['username']}): {', '.join(changes)}")
     return (jsonify(user=public_user(row)) if row else (jsonify(error="No such user."), 404))
 
 
 @app.delete("/api/users/<int:user_id>")
 @admin_only
 def users_delete(user_id):
+    before = next((u for u in db.list_users() if u["id"] == user_id), None)
     try:
         found = db.delete_user(user_id, g.user["id"])
     except db.BadUser as error:
         return jsonify(error=str(error)), 400
+    if found and before:
+        activity.record("Users", f"Deleted user {before['name']} ({before['username']})")
     return (jsonify(ok=True) if found else (jsonify(error="No such user."), 404))
+
+
+# Countries and factories (the Settings page). Every change answers with the whole list.
+def masters_change(change, *args):
+    before = masters.tree()
+    try:
+        change(*args)
+    except masters.BadMaster as error:
+        return jsonify(error=str(error)), 400
+    after = masters.tree()
+    for line in masters.describe(before, after):
+        activity.record("Settings", line)
+    return jsonify(countries=after)
+
+
+def body():
+    data = request.get_json(force=True, silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+@app.get("/api/logs")
+@admin_only
+def logs_list():
+    return jsonify(activity.page(request.args))
+
+
+@app.get("/api/spend")
+@admin_only
+def spend_summary():
+    return jsonify(spend.summary(request.args.get("period", "month")))
+
+
+@app.get("/api/masters")
+@admin_only
+def masters_list():
+    return jsonify(countries=masters.tree())
+
+
+@app.post("/api/masters/countries")
+@admin_only
+def countries_create():
+    return masters_change(masters.add_country, body())
+
+
+@app.patch("/api/masters/countries/<int:country_id>")
+@admin_only
+def countries_update(country_id):
+    return masters_change(masters.rename_country, country_id, body())
+
+
+@app.delete("/api/masters/countries/<int:country_id>")
+@admin_only
+def countries_delete(country_id):
+    return masters_change(masters.delete_country, country_id)
+
+
+@app.post("/api/masters/factories")
+@admin_only
+def factories_create():
+    return masters_change(masters.add_factory, body())
+
+
+@app.patch("/api/masters/factories/<int:factory_id>")
+@admin_only
+def factories_update(factory_id):
+    return masters_change(masters.rename_factory, factory_id, body())
+
+
+@app.delete("/api/masters/factories/<int:factory_id>")
+@admin_only
+def factories_delete(factory_id):
+    return masters_change(masters.delete_factory, factory_id)
 
 
 @app.post("/api/logout")
 def logout():
+    activity.record("Sign in", "Signed out")
     session.clear()
     return jsonify(ok=True)
 
@@ -209,6 +310,12 @@ def assets(name):
     return send_from_directory(FRONTEND / "assets", name)
 
 
+@app.get("/api/guide/<name>")
+def guide_image(name):
+    """The screenshots of the User guide. Under /api, so only signed-in people see them: they show real POs."""
+    return send_from_directory(HERE / "guide", name)
+
+
 @app.get("/nesting")
 def nesting_page():
     return Response((FRONTEND / "nesting.html").read_bytes(), mimetype="text/html")
@@ -246,7 +353,7 @@ def auto_plan():
         if not 1 <= max_pcs <= 200 or not 1 <= seconds <= 60:
             raise ValueError("PCS per marker must be 1 to 200 and the time 1 to 60 seconds.")
         method = str(data.get("method", "order"))
-        markers, finished, info = plan_markers(orders, max_pcs, seconds, method)
+        markers, finished, info = plan_markers(orders, max_pcs, seconds, method, split=data.get("split") is True)
         return jsonify(markers=markers, finished=finished, **info)
     except (KeyError, TypeError, ValueError) as error:
         return jsonify(error=str(error) or "Invalid request."), 400
@@ -255,7 +362,7 @@ def auto_plan():
 def read_with_ai(kind, extract):
     """Saves the uploaded screenshot, reads it with the AI model and returns the result as JSON."""
     if not configured():
-        return jsonify(error=f"Reading {kind} needs the OpenRouter key in .env."), 400
+        return jsonify(error=f"Reading {'a BOM' if kind == 'BOM' else 'pattern details'} needs the OpenRouter key in .env."), 400
     data = request.get_data()
     extension = image_extension(data)
     if not extension:
@@ -263,7 +370,8 @@ def read_with_ai(kind, extract):
     path = Path(tempfile.gettempdir()) / f"upload-{uuid.uuid4()}{extension}"
     path.write_bytes(data)
     try:
-        return jsonify(extract(path))
+        with spend.reading(kind, g.user):
+            return jsonify(extract(path))
     except Exception as error:
         return jsonify(error=str(error)), 400
     finally:
@@ -272,12 +380,12 @@ def read_with_ai(kind, extract):
 
 @app.post("/api/bom")
 def read_bom():
-    return read_with_ai("a BOM", extract_bom)
+    return read_with_ai("BOM", extract_bom)
 
 
 @app.post("/api/pattern")
 def read_pattern():
-    return read_with_ai("pattern details", extract_pattern)
+    return read_with_ai("Pattern details", extract_pattern)
 
 
 @app.get("/api/status")
@@ -295,7 +403,8 @@ def read_po():
     path.write_bytes(data)
     try:
         # With an OpenRouter key the vision model reads the PO; otherwise the offline OCR does.
-        return jsonify(extract_po(path) if configured() else parse_po(read_image(path)))
+        with spend.reading("PO", g.user):
+            return jsonify(extract_po(path) if configured() else parse_po(read_image(path)))
     except Exception as error:
         return jsonify(error=str(error)), 400
     finally:
@@ -313,6 +422,7 @@ def export():
     data = request.get_json(force=True)
     if not data.get("approval"):
         return jsonify(error="The table has not been approved."), 403
+    activity.record("Downloads", "Downloaded the PO Excel file")
     return Response(build_workbook(data["groups"], data["approval"]),
                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="po-summary.xlsx"'})
@@ -326,15 +436,20 @@ def sheets_xlsx():
         body = build_sheets(data.get("sheets"))
     except BadSheets as error:
         return jsonify(error=str(error)), 400
+    activity.record("Downloads", "Downloaded a marker sheets Excel file")
     return Response(body, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": 'attachment; filename="sheets.xlsx"'})
 
 
 def init_database():
-    """Make the users table; the database may still be starting, so try for a while."""
+    """Make the users and jobs tables; the database may still be starting, so try for a while."""
     for attempt in range(15):
         try:
-            return db.init(os.environ.get("APP_USER", "admin"), os.environ.get("APP_PASSWORD", ""))
+            db.init(os.environ.get("APP_USER", "admin"), os.environ.get("APP_PASSWORD", ""))
+            masters.init()
+            activity.init()
+            spend.init()
+            return jobs.init()
         except (psycopg.Error, KeyError) as error:
             print(f"Waiting for the user database ({error.__class__.__name__}) ...")
             time.sleep(2)

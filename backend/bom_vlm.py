@@ -6,6 +6,7 @@ line instead of named fields), and the table is read in two halves at the same t
 (Dev No to Qty) and the color columns. Small screenshots are enlarged first, so the digits are read right."""
 from concurrent.futures import ThreadPoolExecutor
 
+import spend
 from openrouter_vlm import call_fast, parse_reply
 from pattern_vlm import enlarged
 
@@ -83,8 +84,8 @@ def read_halves(path):
     """Reads the left columns and the color columns at the same time and joins them row by row.
     Returns None when the two halves do not agree on the number of rows."""
     with ThreadPoolExecutor(2) as pool:
-        left = pool.submit(call_fast, path, LEFT_PROMPT, 4000)
-        right = pool.submit(call_fast, path, RIGHT_PROMPT, 4000)
+        left = spend.submit(pool, call_fast, path, LEFT_PROMPT, 4000)
+        right = spend.submit(pool, call_fast, path, RIGHT_PROMPT, 4000)
         left, right = parse_reply(left.result()), parse_reply(right.result())
     sections = [s for s in (left.get("sections") or []) if isinstance(s, (list, tuple)) and len(s) >= 2
                 and isinstance(s[1], list)]

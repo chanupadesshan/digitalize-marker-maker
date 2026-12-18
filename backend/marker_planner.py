@@ -18,6 +18,11 @@ There are three methods (the user chooses one):
   "compare"  "order" once for every order of the fabric-colors; the best plan is kept.
   "marker"   at every marker, any fabric-color with pieces left may be the one in focus. It starts from the
              result of "compare", so it is never worse.
+
+With `split` (the shell), the plan of the method is then improved if possible: the search runs again, and a marker
+may also take only part of what its plies can cut, when all of it does not fit the table (15 PCS at 30 plies become
+8 + 7). A plan replaces the first one only if it has fewer markers, or as many and fewer lays, or as many of both
+and fewer plies.
 """
 import itertools
 import math
@@ -59,6 +64,32 @@ def choices(left, max_pcs):
                 ratio[s] = min(left[s] // plies, room)
                 room -= ratio[s]
             ratio = tuple(ratio)
+            if ratio not in found:
+                found[ratio] = shared_plies(left, ratio)
+    return [(plies, ratio) for ratio, plies in found.items()]
+
+
+def split_choices(left, max_pcs):
+    """Markers that take part of a ratio too big for the table: (plies, ratio). The next marker can take the rest.
+
+    Two ways to choose the part: one PCS of each size in turn, from the largest size down (as the marker makers
+    do), and the sizes with the most left first."""
+    found = {}
+    for plies in sorted({q // k for q in left for k in range(1, max_pcs + 1) if q and q % k == 0}, reverse=True):
+        full = ratio_for(left, plies)
+        if sum(full) <= max_pcs:
+            continue
+        in_turn, room = [0] * len(left), max_pcs
+        while room:
+            for s in reversed(range(len(left))):
+                if room and in_turn[s] < full[s]:
+                    in_turn[s] += 1
+                    room -= 1
+        most_left, room = [0] * len(left), max_pcs
+        for s in sorted(range(len(left)), key=lambda s: -left[s]):
+            most_left[s] = min(full[s], room)
+            room -= most_left[s]
+        for ratio in (tuple(in_turn), tuple(most_left)):
             if ratio not in found:
                 found[ratio] = shared_plies(left, ratio)
     return [(plies, ratio) for ratio, plies in found.items()]
@@ -136,6 +167,60 @@ def search_plan(start, max_pcs, time_limit, any_color=False, known=None):
     return best["plan"], best["score"], stats
 
 
+def score_of(markers):
+    """(markers, lays, plies): smaller is better."""
+    return (len(markers), sum(1 for m in markers for p in m["plies"] if p), sum(sum(m["plies"]) for m in markers))
+
+
+def improve_plan(start, max_pcs, time_limit, known, any_color=False):
+    """The best plan found that beats `known` when markers may be split, or `known` itself."""
+    deadline = time.monotonic() + time_limit
+    best = {"plan": known, "score": score_of(known)}
+    seen = {}
+    timed_out = False
+
+    def search(state, plan, reached):
+        nonlocal timed_out
+        waiting = [c for c, left in enumerate(state) if any(left)]
+        if not waiting:
+            if reached < best["score"]:
+                best["plan"], best["score"] = list(plan), reached
+            return
+        # At least one more marker, lay and ply is needed. Stop when even that is not better.
+        if tuple(n + 1 for n in reached) >= best["score"]:
+            return
+        if state in seen and seen[state] <= reached:
+            return
+        seen[state] = reached
+        if time.monotonic() > deadline:
+            timed_out = True
+            return
+        options = []
+        for focus in (waiting if any_color else waiting[:1]):
+            whole = choices(state[focus], max_pcs)
+            ratios = {ratio for _, ratio in whole}
+            parts = [c for c in split_choices(state[focus], max_pcs) if c[1] not in ratios]
+            for split, group in ((False, whole), (True, parts)):
+                for plies, ratio in group:
+                    used, after = apply(state, focus, plies, ratio)
+                    cut = sum(p * sum(ratio) for p in used)
+                    done = sum(1 for left in after for q in left if q == 0)
+                    options.append((done, cut, ratio, used, after, focus, split))
+        options.sort(key=lambda o: (o[0], o[1]), reverse=True)
+        for done, cut, ratio, used, after, focus, split in options:
+            marker = {"ratio": list(ratio), "plies": list(used), "focus": focus}
+            if split:
+                marker["split"] = True
+            plan.append(marker)
+            search(after, plan, (reached[0] + 1, reached[1] + sum(1 for p in used if p), reached[2] + sum(used)))
+            plan.pop()
+            if timed_out:
+                return
+
+    search(start, [], (0, 0, 0))
+    return best["plan"]
+
+
 def compare_orders(start, max_pcs, time_limit):
     """One plan for every order of the fabric-colors; the best is kept, with its plies in the user's color order.
     With too many colors for that, the user's order, biggest first and smallest first are tried first."""
@@ -169,7 +254,7 @@ def compare_orders(start, max_pcs, time_limit):
                             "plans_tried": plans, "searched_all": complete and tried == total}
 
 
-def plan_markers(orders, max_pcs, time_limit=DEFAULT_TIME, method="order"):
+def plan_markers(orders, max_pcs, time_limit=DEFAULT_TIME, method="order", split=False):
     """orders: one list of quantities per fabric-color (same size order for all), in the user's order.
     Returns (markers, finished, info). Each marker is {"ratio": [...], "plies": [...], "focus": color}."""
     if method not in METHODS:
@@ -197,4 +282,18 @@ def plan_markers(orders, max_pcs, time_limit=DEFAULT_TIME, method="order"):
                 left[c][s] -= p * r
     finished = all(q == 0 for row in left for q in row)
     info["lays"] = score[1] if markers else 0
+    if split and markers and finished:
+        # "compare" keeps one color in focus after the other, in the order it chose. So does its improvement.
+        order = info["order"] if method == "compare" else list(range(len(start)))
+        known = [{"ratio": m["ratio"], "plies": [m["plies"][c] for c in order], "focus": order.index(m["focus"])}
+                 for m in markers]
+        better = improve_plan(tuple(start[c] for c in order), max_pcs, time_limit / 2, known, any_color=method == "marker")
+        if better is not known:
+            markers = []
+            for m in better:
+                plies = [0] * len(order)
+                for place, c in enumerate(order):
+                    plies[c] = m["plies"][place]
+                markers.append({**m, "plies": plies, "focus": order[m["focus"]]})
+            info["lays"] = score_of(markers)[1]
     return markers, finished, info

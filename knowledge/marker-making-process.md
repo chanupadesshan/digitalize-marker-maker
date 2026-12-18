@@ -175,6 +175,26 @@ Clicking "Auto plan" asks which method to use:
 3. **Choose the colour at each marker** (default): at every marker any fabric-color with pieces left can be the
    one the marker is built from (changes rule 1). It starts from the result of method 2, so it is never worse.
 
+## Shell: split a marker, then fewest plies (user's manual plan for PO 355800, 2026-12-17; built)
+
+When the plies could cut more pieces than fit on the table, the marker maker **splits the sizes over two markers**
+instead of choosing other plies. PO 355800, shell 1845-8600, table 8 m (8 PCS per marker), sizes 44 to 62 =
+30, 90, 210, 240, 330, 270, 150, 30, 30, 30:
+
+| | By hand | Auto plan before |
+| --- | --- | --- |
+| Marker 1 | 120 plies: 48:1, 50:2, 52:2, 54:2, 56:1 (8 PCS) | the same |
+| Marker 2 | 30 plies: 46, 48, 52, 54, 56, 58, 60, 62, one each (8 PCS) | 90 plies: 46, 48, 52 (3 PCS) |
+| Marker 3 | 30 plies: 44:1, 46:2, 48:2, 52:2 (7 PCS) | 30 plies: 44, 54, 56, 58, 60, 62 (6 PCS) |
+| Plies | **180** | 240 |
+
+After marker 1, 30 plies would take 15 PCS. They are cut as 8 + 7 at the same 30 plies.
+
+So for the shell, Auto plan first makes the plan as before, then searches again for a better one that may split a
+marker like this. **Order of what is better: fewest markers, then fewest lays, then fewest plies** (all colors added).
+If nothing better is found, the first plan stays. Other fabrics are planned as before: for stretch and interlining
+the hand plans use shorter markers than Auto plan, and it is not known yet whether that is a rule.
+
 ## Implementation idea (for later)
 
 This is the *cut order planning* (lay planning) problem. Planned approach: Google OR-Tools **CP-SAT**

@@ -86,6 +86,19 @@ Open http://localhost:3000
 
 `start.bat` builds the frontend only if it was never built. After changing the frontend, run `npm run build` in `frontend`.
 
+## Where the jobs are saved
+
+Jobs save by themselves and are listed on the Create job page.
+
+| Data | Where |
+| --- | --- |
+| Job details, marker plans, users | PostgreSQL (Docker volume `pgdata`) |
+| PO, BOM and pattern screenshots | The folder `MarkerPlanData`, next to the project folder |
+
+To keep the screenshots somewhere else with Docker, add a line like `MARKERPLAN_DATA_DIR=D:/MarkerPlanData` to the `.env` next to `docker-compose.yml`. Without Docker, set `DATA_DIR` in `backend/.env`.
+
+Back up both: the database and the `MarkerPlanData` folder. `docker compose down` keeps the data. **Never run `docker compose down -v`: it deletes the database.**
+
 ## Folders
 
 | Folder | What is in it |

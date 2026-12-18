@@ -1,0 +1,101 @@
+// The Settings page: the countries and their factories (master tables), which an administrator adds, renames and deletes.
+interface Factory { id: number; name: string; users: number; }
+interface Country { id: number; name: string; users: number; factories: Factory[]; }
+const $ = (id: string): any => document.getElementById(id);
+let countries: Country[] = [];
+let save: ((name: string) => Promise<void>) | null = null;   // what Save in the name dialog does
+
+async function call(method: string, path: string, body?: unknown) {
+  const res = await fetch(`/api/masters${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  countries = data.countries;
+  draw();
+}
+
+function el(tag: string, cls: string, text = ''): any {
+  const node = document.createElement(tag);
+  node.className = cls;
+  if (text) node.textContent = text;
+  return node;
+}
+function button(cls: string, text: string, act: string, id: number) {
+  const b = el('button', `btn small ${cls}`, text);
+  b.type = 'button';
+  b.dataset.act = act;
+  b.dataset.id = String(id);
+  return b;
+}
+const people = (n: number) => (n ? `${n} user${n === 1 ? '' : 's'}` : 'No users');
+
+function draw() {
+  const count = countries.reduce((n, c) => n + c.factories.length, 0);
+  $('masterCount').textContent = `${countries.length} countr${countries.length === 1 ? 'y' : 'ies'} · ${count} factor${count === 1 ? 'y' : 'ies'}`;
+  $('masterList').replaceChildren(...(countries.length ? countries.map((c) => {
+    const block = el('div', 'mcountry');
+    const head = el('div', 'mhead');
+    head.append(el('h4', '', c.name), button('primary', '+ Add factory', 'add-factory', c.id),
+      button('ghost', 'Edit', 'edit-country', c.id), button('ghost', 'Delete', 'del-country', c.id));
+    block.append(head, ...(c.factories.length ? c.factories.map((f) => {
+      const row = el('div', 'mrow');
+      row.append(el('span', 'mname', f.name), el('span', 'musers', people(f.users)),
+        button('ghost', 'Edit', 'edit-factory', f.id), button('ghost', 'Delete', 'del-factory', f.id));
+      return row;
+    }) : [el('div', 'mrow mempty', 'No factories yet.')]));
+    return block;
+  }) : [el('p', 'mempty', 'No countries yet. Add the first one.')]));
+}
+
+function ask(title: string, label: string, value: string, work: (name: string) => Promise<void>) {
+  save = work;
+  $('masterTitle').textContent = title;
+  $('masterLabel').textContent = label;
+  $('masterName').value = value;
+  $('masterDlgError').textContent = '';
+  $('masterDlg').showModal();
+  $('masterName').focus();
+  $('masterName').select();
+}
+
+export async function loadMasters() {
+  $('masterError').textContent = '';
+  try { await call('GET', ''); } catch (e: any) {
+    $('masterError').textContent = e.message;
+    $('masterCount').textContent = '';
+  }
+}
+
+async function remove(path: string, what: string) {
+  if (!(await window.askBox({ title: `Delete ${what}?`, text: 'It will no longer be offered when you add a user.', icon: 'trash', tone: 'danger', ok: 'Delete' }))) return;
+  try { await call('DELETE', path); } catch (e: any) { $('masterError').textContent = e.message; }
+}
+
+$('addCountry').addEventListener('click', () => ask('Add country', 'Country name', '', (name) => call('POST', '/countries', { name })));
+$('masterList').addEventListener('click', (e: Event) => {
+  const b = (e.target as HTMLElement).closest('button[data-act]') as HTMLElement | null;
+  if (!b) return;
+  $('masterError').textContent = '';
+  const id = Number(b.dataset.id);
+  const country = countries.find((c) => c.id === id);
+  const factory = countries.flatMap((c) => c.factories).find((f) => f.id === id);
+  switch (b.dataset.act) {
+    case 'add-factory': return ask(`Add a factory in ${country.name}`, 'Factory name', '', (name) => call('POST', '/factories', { country_id: id, name }));
+    case 'edit-country': return ask('Edit country', 'Country name', country.name, (name) => call('PATCH', `/countries/${id}`, { name }));
+    case 'edit-factory': return ask('Edit factory', 'Factory name', factory.name, (name) => call('PATCH', `/factories/${id}`, { name }));
+    case 'del-country': return void remove(`/countries/${id}`, country.name);
+    case 'del-factory': return void remove(`/factories/${id}`, factory.name);
+  }
+});
+$('masterCancel').addEventListener('click', () => $('masterDlg').close());
+$('masterForm').addEventListener('submit', async (e: Event) => {
+  e.preventDefault();
+  $('masterSave').disabled = true;
+  $('masterDlgError').textContent = '';
+  try {
+    await save($('masterName').value);
+    $('masterDlg').close();
+  } catch (err: any) {
+    $('masterDlgError').textContent = err.message;
+  }
+  $('masterSave').disabled = false;
+});

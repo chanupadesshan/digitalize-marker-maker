@@ -1,6 +1,6 @@
 import { addSignOut } from './auth';
 const $ = (id: string): any => document.getElementById(id);
-const COLORS = ['#8c2f39', '#2f75b5', '#c55a11', '#7030a0', '#bf9000', '#c00000', '#00808a', '#5b5b5b', '#8a4b08', '#4472c4', '#548235', '#9e480e'];
+const COLORS = ['#4f46e5', '#2f75b5', '#c55a11', '#7030a0', '#bf9000', '#c00000', '#00808a', '#5b5b5b', '#8a4b08', '#4472c4', '#548235', '#9e480e'];
 const rows = JSON.parse(sessionStorage.getItem('poRows') || '[]');
 
 function el(tag: string, props: Record<string, any> = {}, ...children: any[]): any {

@@ -18,6 +18,10 @@ services:
     env_file: ./backend/.env        # OPENROUTER_API_KEY etc.
     environment:
       DATABASE_URL: postgresql://markerplan:${POSTGRES_PASSWORD}@db:5432/markerplan
+      DATA_DIR: /data
+    # The screenshots of the saved jobs, in a folder outside the code. To keep them somewhere else,
+    # add for example MARKERPLAN_DATA_DIR=D:/MarkerPlanData to the .env next to this file.
+    volumes: ["${MARKERPLAN_DATA_DIR:-../MarkerPlanData}:/data"]
     depends_on:
       db: { condition: service_healthy }
     expose: ["3000"]
