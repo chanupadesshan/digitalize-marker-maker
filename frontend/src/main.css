@@ -1252,6 +1252,8 @@ body.sheetbody .donebar span { margin-right: auto; font-weight: 600; }
   .gd-dots { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 14px; }
   .gd-dot { width: 7px; height: 7px; border-radius: 99px; background: #d5d8ef; transition: width .3s, background .3s; }
   .gd-dot.on { width: 20px; background: #4f46e5; }
+  .gd-dots.long { display: block; height: 5px; border-radius: 99px; background: #e4e6f5; overflow: hidden; }
+  .gd-fill { display: block; height: 100%; border-radius: 99px; background: #4f46e5; transition: width .5s cubic-bezier(.2, .8, .2, 1); }
   .gd-pair { display: flex; gap: 8px; }
   .gd-buttons .gd-skip { padding: 7px 4px; border: 0; background: none; color: #7a82a3; }
   .gd-buttons .gd-skip:hover { color: #2b3050; }

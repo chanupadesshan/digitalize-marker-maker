@@ -17,7 +17,7 @@ export interface Overview { key: string; spots: Spot[] }
 
 const CURSOR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8.2-6.2 1.5-3.3 5.6z"/></svg>';
 // The tour: the steps, the one that is lit now, and the parts of the card that change from step to step.
-interface Tour { steps: (Task & { first: boolean })[]; at: number; key: string; label: HTMLElement; title: HTMLElement; text: HTMLElement; dots: HTMLElement[]; back: HTMLElement; next: HTMLButtonElement }
+interface Tour { steps: (Task & { first: boolean })[]; at: number; key: string; label: HTMLElement; title: HTMLElement; text: HTMLElement; dots: HTMLElement[]; bar?: HTMLElement; back: HTMLElement; next: HTMLButtonElement }
 const watching = new WeakMap<Window, { stop: () => void; hint: () => void }>();
 // Called by a Hint button: show the page's hint on that window.
 export const showHint = (win: Window) => watching.get(win)?.hint();
@@ -162,7 +162,9 @@ export function watchGuide(win: Window & typeof globalThis, next: () => Task | n
     hand.innerHTML = CURSOR;
     card.setAttribute('role', 'status');
     const label = make('p', 'gd-step'), title = make('h4', 'gd-title'), text = make('p', 'gd-text');
-    const dots = steps.map(() => make('i', 'gd-dot'));
+    const long = steps.length > 12;   // a long tour shows a bar instead of a dot for each step
+    const dots = long ? [] : steps.map(() => make('i', 'gd-dot'));
+    const bar = long ? make('i', 'gd-fill') : undefined;
     const skip = make('button', 'gd-skip', 'Skip') as HTMLButtonElement, back = make('button', 'gd-back', 'Back') as HTMLButtonElement;
     const forward = make('button', 'gd-ok') as HTMLButtonElement;
     for (const b of [skip, back, forward]) b.type = 'button';
@@ -170,8 +172,10 @@ export function watchGuide(win: Window & typeof globalThis, next: () => Task | n
     group.append(back, forward);
     buttons.append(skip, group);
     card.append(label, title, text, make('div', 'gd-dots'), buttons);
-    card.querySelector('.gd-dots')!.append(...dots);
-    const tour: Tour = { steps, at: 0, key: list.key, label, title, text, dots, back, next: forward };
+    const track = card.querySelector('.gd-dots')!;
+    track.append(...dots);
+    if (bar) { track.classList.add('long'); track.append(bar); }
+    const tour: Tour = { steps, at: 0, key: list.key, label, title, text, dots, bar, back, next: forward };
     skip.onclick = () => hide(true);
     back.onclick = () => go(tour.at - 1);
     forward.onclick = () => (tour.at === steps.length - 1 ? hide(true) : go(tour.at + 1));
@@ -201,6 +205,7 @@ export function watchGuide(win: Window & typeof globalThis, next: () => Task | n
     t.title.textContent = step.title;
     t.text.textContent = step.text;
     t.dots.forEach((d, n) => d.classList.toggle('on', n === i));
+    if (t.bar) t.bar.style.width = `${((i + 1) / t.steps.length) * 100}%`;
     t.back.hidden = i === 0;
     t.next.textContent = i === t.steps.length - 1 ? 'Done' : 'Next →';
     shade.classList.add('opening');
