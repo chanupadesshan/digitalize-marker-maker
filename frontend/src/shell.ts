@@ -5,6 +5,7 @@ import { loadLogs } from './logs';
 import { loadSpend } from './spend';
 import { loadMyJobs } from './dashboard';
 import { detach, leaveJob } from './jobstore';
+import { showHint } from './guide';
 // The workspace around the PO workflow: the sidebar pages and the "single or multiple POs" choice.
 // The workflow itself is in main.ts; it lives inside the Create job page once a job type is chosen.
 const q = (sel: string): any => document.querySelector(sel);
@@ -87,6 +88,8 @@ document.querySelectorAll('.gshot button').forEach((b: any) => b.addEventListene
   big.src = img.src; big.alt = img.alt; q('#guideZoom').showModal();
 }));
 q('#guideZoom').addEventListener('click', (e: any) => { if (e.target.tagName !== 'DIALOG') q('#guideZoom').close(); });
+
+q('#hintBtn').addEventListener('click', () => showHint(window));   // see guide.ts
 
 route();
 export {};

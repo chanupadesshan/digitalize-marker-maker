@@ -32,12 +32,14 @@ from nesting import nest, sample_pieces  # noqa: E402
 from ocr_engines import read_image  # noqa: E402
 from bom_vlm import extract_bom  # noqa: E402
 from pattern_vlm import extract_pattern  # noqa: E402
-from openrouter_vlm import configured, extract_po  # noqa: E402
+from openrouter_vlm import check_po, configured, extract_po  # noqa: E402
 from parse_po import parse_po  # noqa: E402
 import activity  # noqa: E402
 import db  # noqa: E402
 import jobs  # noqa: E402
+import lengths  # noqa: E402
 import masters  # noqa: E402
+import options  # noqa: E402
 import spend  # noqa: E402
 from marker_planner import plan_markers  # noqa: E402
 
@@ -267,6 +269,36 @@ def factories_delete(factory_id):
     return masters_change(masters.delete_factory, factory_id)
 
 
+@app.get("/api/masters/table-lengths")
+@admin_only
+def lengths_list():
+    return jsonify(rows=lengths.listing())
+
+
+@app.patch("/api/masters/table-lengths")
+@admin_only
+def lengths_update():
+    data = body()
+    fabric = str(data.get("fabric") or "").strip()
+    if not lengths.known(fabric):
+        return jsonify(error="That fabric is no longer in the list."), 404
+    changed = lengths.save(fabric, data.get("length"), g.user["username"])
+    if changed is None:
+        return jsonify(error="Type the length in meters, a number above 0."), 400
+    if changed:
+        activity.record("Settings", f"Changed the table length of fabric {fabric} to {float(data['length']):g} m")
+    return jsonify(rows=lengths.listing())
+
+
+@app.delete("/api/masters/table-lengths")
+@admin_only
+def lengths_delete():
+    fabric = str(body().get("fabric") or "").strip()
+    if lengths.delete(fabric):
+        activity.record("Settings", f"Deleted the saved table length of fabric {fabric}")
+    return jsonify(rows=lengths.listing())
+
+
 @app.post("/api/logout")
 def logout():
     activity.record("Sign in", "Signed out")
@@ -298,6 +330,11 @@ def image_extension(data):
     if data[:2] == b"BM":
         return ".bmp"
     return None
+
+
+@app.get("/sheet.html")
+def sheet_page():
+    return Response((FRONTEND / "sheet.html").read_bytes(), mimetype="text/html")
 
 
 @app.get("/")
@@ -338,6 +375,40 @@ def nest_marker():
         return jsonify(error=str(error) or "Invalid request."), 400
 
 
+@app.get("/api/check-settings")
+def check_settings():
+    return jsonify(options.everything())
+
+
+@app.patch("/api/masters/check-settings")
+@admin_only
+def check_settings_update():
+    data = body()
+    changed = options.save(data.get("name"), data.get("value"), g.user["username"])
+    if changed is None:
+        return jsonify(error="That is not a setting."), 400
+    if changed:
+        what = {"poCheck": "the PO check", "bomCheck": "BOM checking", "patCheck": "pattern details checking"}[data["name"]]
+        activity.record("Settings", f"Set {what} to {data['value'].title()}")
+    return jsonify(options.everything())
+
+
+@app.get("/api/table-lengths")
+def table_lengths():
+    return jsonify(lengths=lengths.everything())
+
+
+@app.post("/api/table-lengths")
+def save_table_length():
+    data = request.get_json(silent=True) or {}
+    changed = lengths.save(data.get("fabric"), data.get("length"), g.user["username"])
+    if changed is None:
+        return jsonify(error="That is not a fabric and a length."), 400
+    if changed:
+        activity.record("Jobs", f"Set the table length of fabric {str(data['fabric']).strip()} to {float(data['length']):g} m")
+    return jsonify(ok=True)
+
+
 @app.post("/api/plan")
 def auto_plan():
     """Creates the marker plan: ratios and plies for the fewest markers (see marker_planner.py)."""
@@ -362,7 +433,8 @@ def auto_plan():
 def read_with_ai(kind, extract):
     """Saves the uploaded screenshot, reads it with the AI model and returns the result as JSON."""
     if not configured():
-        return jsonify(error=f"Reading {'a BOM' if kind == 'BOM' else 'pattern details'} needs the OpenRouter key in .env."), 400
+        what = {"BOM": "Reading a BOM", "PO check": "The second check"}.get(kind, "Reading pattern details")
+        return jsonify(error=f"{what} needs the OpenRouter key in .env."), 400
     data = request.get_data()
     extension = image_extension(data)
     if not extension:
@@ -386,6 +458,12 @@ def read_bom():
 @app.post("/api/pattern")
 def read_pattern():
     return read_with_ai("Pattern details", extract_pattern)
+
+
+@app.post("/api/check-po")
+def check_po_again():
+    """A PO screenshot read a second time, by another model, for the Check PO screen to compare line by line."""
+    return read_with_ai("PO check", lambda path: {"orders": check_po(path)})
 
 
 @app.get("/api/status")
@@ -449,6 +527,8 @@ def init_database():
             masters.init()
             activity.init()
             spend.init()
+            lengths.init()
+            options.init()
             return jobs.init()
         except (psycopg.Error, KeyError) as error:
             print(f"Waiting for the user database ({error.__class__.__name__}) ...")

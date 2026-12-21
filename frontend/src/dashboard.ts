@@ -32,6 +32,8 @@ function jobsCard(root: HTMLElement, openLabel: string) {
     $('tbody').innerHTML = shown.map((j) => {
       const about = [j.model && `Style ${j.model}`, j.colors && `Color ${j.colors}`].filter(Boolean).join(' · ');
       const place = [j.factory, j.country].filter(Boolean).join(' · ');
+      const sheets = j.stage === 'Marker sheets';
+      const file = sheets ? 'title="Download all sheets of this job as one Excel file"' : 'disabled title="This job has no marker sheets yet"';
       return `<tr>
       <td><b>${j.contracts ? `PO ${esc(j.contracts)}` : `Job ${j.id}`}</b>${about ? `<small>${esc(about)}</small>` : ''}</td>
       <td>${j.pieces.toLocaleString()}</td>
@@ -39,6 +41,7 @@ function jobsCard(root: HTMLElement, openLabel: string) {
       <td>${esc(j.made_by || '–')}${place ? `<span class="jobplace">${esc(place)}</span>` : ''}</td>
       <td>${when(j.updated_at)}</td>
       <td class="uact">${canOpen ? `<button class="btn primary small" data-open="${j.id}">${openLabel}</button>
+        <button class="btn ghost small" data-xlsx="${j.id}" ${file}>Download</button>
         <button class="btn ghost small" data-done="${j.id}">${j.done ? 'Not done' : 'Mark done'}</button>
         <button class="btn ghost small" data-del="${j.id}">Delete</button>` : ''}</td></tr>`;
     }).join('') || `<tr><td colspan="6">${inScope.length ? 'No jobs match.' : 'No jobs yet. A job shows here as soon as its first PO is uploaded.'}</td></tr>`;
@@ -85,12 +88,18 @@ function jobsCard(root: HTMLElement, openLabel: string) {
   $('table').addEventListener('click', async (e: Event) => {
     const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
     if (!b || b.disabled) return;
-    const id = Number(b.dataset.open || b.dataset.done || b.dataset.del);
+    const id = Number(b.dataset.open || b.dataset.xlsx || b.dataset.done || b.dataset.del);
     const job = jobs.find((j) => j.id === id);
     if (!job) return;
     b.disabled = true;
     $('.usererr').textContent = '';
     try {
+      if (b.dataset.xlsx) {   // only reads the job, so there is nothing to ask
+        b.textContent = 'Making…';
+        try { await window.downloadJob(id); } finally { b.textContent = 'Download'; }
+        b.disabled = false;
+        return;
+      }
       if (!(await sure(job, b.dataset.open ? 'edit' : b.dataset.done ? 'status' : 'delete'))) { b.disabled = false; return; }
       if (b.dataset.open) await openJob(id);
       else if (b.dataset.done) {

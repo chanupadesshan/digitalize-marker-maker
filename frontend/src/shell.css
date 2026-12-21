@@ -2,7 +2,11 @@
 body.app .gustonmark { font: 600 30px/1 Georgia, "Times New Roman", serif; color: #fff; letter-spacing: .5px; }
 body.app .gustonmark small { font-size: 11px; margin-left: 2px; color: #fff; }
 body.app .sidebrand > div > small { display: block; margin-top: 4px; letter-spacing: .12em; text-transform: uppercase; font-size: 11px; }
-body.app .sidebrand { text-decoration: none; }
+body.app .sidebrand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+body.app .sidelogo { width: 46px; height: 46px; flex: none; }
+/* The same badge as on the sign-in page, under Sign out. A thin edge, as the sidebar is nearly the badge's color. */
+body.app .sidepowered { align-self: center; flex: none; margin: 6px 0 0; padding: 8px 14px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px; background: rgba(30, 27, 75, .78); color: #fff; font-size: 12.5px; white-space: nowrap; }
+@media (max-width: 900px) { body.app .sidepowered { display: none; } }
 body.app .mainnav { display: flex; flex-direction: column; gap: 4px; }
 body.app .navlink { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: #e0e7ff; text-decoration: none; font-size: 14px; font-weight: 600; }
 body.app .navlink svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -185,6 +189,7 @@ body.app:not(.rolesready) .navlink, body.app:not(.rolesready) .page { visibility
 .jobplace { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .jobscard td.uact { white-space: nowrap; }
 .jobscard td.uact .btn + .btn { margin-left: 4px; }
+.jobscard td.uact .btn:disabled { opacity: .45; cursor: default; }
 #page-dashboard .pagehead a.btn { text-decoration: none; }
 .jobsave { font-size: 12px; font-weight: 700; color: var(--muted); max-width: 420px; }
 .jobsave[data-tone="ok"] { color: #1d6b2a; }
@@ -198,6 +203,15 @@ body.app:not(.rolesready) .navlink, body.app:not(.rolesready) .page { visibility
 .jobtabs button span { font-weight: 600; }
 /* Settings: countries and their factories */
 .mcountry { border: 1px solid var(--line); border-radius: 12px; margin-top: 14px; overflow: hidden; }
+/* Settings: the table length remembered for each fabric-color. */
+.lrow { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, 1fr) minmax(0, .8fr) 150px; align-items: center; gap: 12px; padding: 9px 16px; }
+.lrow + .lrow { border-top: 1px solid var(--line); }
+.lrow.lhead { background: #f4f5fb; color: var(--muted); font-size: 12px; font-weight: 700; }
+.lrow .lbtns { display: flex; justify-content: flex-end; gap: 6px; }
+#settingsTabs { margin: 16px 0; }
+.lrow .musers { white-space: nowrap; }
+#page-settings .dcard[hidden], #addCountry[hidden] { display: none; }
+.lsearch { width: 220px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; }
 .mhead { display: flex; align-items: center; gap: 6px; padding: 10px 12px 10px 16px; background: var(--brand-soft); }
 .mhead h4 { margin: 0 auto 0 0; font-size: 15px; color: var(--brand); overflow-wrap: anywhere; min-width: 0; }
 .mrow { display: flex; align-items: center; gap: 6px; padding: 9px 12px 9px 16px; border-top: 1px solid var(--line); }

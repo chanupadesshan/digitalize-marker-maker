@@ -1,6 +1,10 @@
 import { addSignOut } from './auth';
 import { connectJobs, detach, flush, isSwitching, jobChanged, leaveJob, openJobId } from './jobstore';
 import './shell';
+import { splitPicture, splitTables } from './splitpo';
+import { differences, isChecked, openPoCheck } from './pocheck';
+import { showHint, watchGuide } from './guide';
+import { pageHints } from './hints';
 import './shell.css';
 import './theme.css';
 const STANDARD_SIZES = [44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64];
@@ -21,6 +25,7 @@ let approvalNote = '';
 let bomApproval = null;     // { at, sig } once a person has checked the BOMs against the originals
 let patApproval = null;     // the same for the pattern details (and the interlining answer)
 let bomNote = '', patNote = '';
+let checks = null;          // Settings, tab Checking: { poCheck, bomCheck, patCheck }; null until it is loaded
 // What the approver saw; if it changes, the approval no longer applies.
 const bomSig = () => JSON.stringify(boms.map((b) => [b.id, b.colors, b.sections]));
 const patSig = () => JSON.stringify([pats.map((t) => [t.id, t.headers, t.rows]), patMerge, cordMerge]);
@@ -32,6 +37,9 @@ const signature = () => JSON.stringify([...pos].sort((a, b) => (a.contract || ''
 const isApproved = () => Boolean(approval) && approval.sig === signature();
 // Rows with no contract number yet (just added) go last.
 const byContract = (a, b) => (a.contract || '￿').localeCompare(b.contract || '￿');
+// POs read from one picture share it: it is shown once, named by all their contracts.
+const onePerPicture = (list) => list.filter((p, i) => !p.picture || list.findIndex((q) => q.picture === p.picture) === i);
+const contractsOn = (po, list) => (po.picture ? list.filter((q) => q.picture === po.picture).map((q) => q.contract || '?').join(', ') : po.contract);
 let nextId = 1;
 const $ = (id: string): any => document.getElementById(id);
 
@@ -76,8 +84,8 @@ function saveState() {
     nextId, approval, bomApproval, patApproval, patMerge, cordMerge, sheetValues,
     pats: pats.map(({ id, name, headers, rows, check, image }) => ({ id, name, headers, rows, check, hasImage: Boolean(image) })),
     boms: boms.map(({ id, name, colors, sections, image }) => ({ id, name, colors, sections, hasImage: Boolean(image) })),
-    pos: pos.map(({ id, contract, color, techpack, model, quality, statedTotal, sizes, warnings, name, image }) =>
-      ({ id, contract, color, techpack, model, quality, statedTotal, sizes, warnings, name, hasImage: Boolean(image) })),
+    pos: pos.map(({ id, contract, color, techpack, model, quality, statedTotal, sizes, warnings, name, image, picture, checked, second, auto }) =>
+      ({ id, contract, color, techpack, model, quality, statedTotal, sizes, warnings, name, picture, checked, second, auto, hasImage: Boolean(image) })),
   }));
   jobChanged();
 }
@@ -199,10 +207,10 @@ const tellOnePo = () => tellBox('This is a Single PO job', 'It takes one PO. To 
 function applyJobMode() {
   const one = singleJob();
   $('jobTitle').textContent = one ? 'Single PO job' : 'Multiple POs job';
-  $('step1Sub').textContent = one ? 'Upload the PO screenshot, check it against the screenshot, then approve the table.'
-    : 'Upload one screenshot per PO, check every row against its screenshot, then approve the table.';
+  $('step1Sub').textContent = one ? 'Upload the PO screenshot, then press Check table and compare it with the screenshot.'
+    : 'Upload one screenshot per PO, then press Check table and go through every PO against its screenshot.';
   $('dropTitle').textContent = one ? 'Drop the PO screenshot here' : 'Drop PO screenshots here';
-  $('dropSub').textContent = `or click to choose, or paste with Ctrl+V · ${one ? 'one PO' : 'one PO per screenshot'} · PNG or JPG`;
+  $('dropSub').textContent = `or click to choose, or paste with Ctrl+V · ${one ? 'one PO' : 'one or several POs in a picture'} · PNG or JPG`;
   $('file').multiple = !one;
 }
 window.addEventListener('jobmode', applyJobMode);
@@ -238,7 +246,26 @@ function addFiles(files) {
     if (!/^image\//.test(file.type)) continue;
     const job = { id: nextId++, name: file.name || 'pasted screenshot', status: 'waiting', error: '' };
     jobs.push(job);
-    waiting.push({ file, job });
+    if (singleJob()) waiting.push({ file, job });
+    else queueCut(file, job);
+  }
+  pump();
+  render();
+}
+
+// A picture that holds several POs is cut first, so that each PO gets its own screenshot and is read on its own.
+async function queueCut(file, job) {
+  const parts = await splitPicture(file);
+  if (!jobs.includes(job)) return;   // the job was cleared in the meantime
+  if (parts.length < 2) waiting.push({ file, job });
+  else {
+    jobs = jobs.filter((j) => j !== job);
+    for (const part of parts) {
+      const own = { id: nextId++, name: part.name, status: 'waiting', error: '' };
+      jobs.push(own);
+      waiting.push({ file: part, job: own });
+    }
+    tellBox(`${parts.length} POs found in your picture`, 'Each one gets its own screenshot and row. Check that none is missing.', 'info');
   }
   pump();
   render();
@@ -256,13 +283,22 @@ function pump() {
 async function readFile(file, job) {
   try {
     const response = await fetch('/api/read', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
-    const po = await response.json();
-    if (!response.ok) throw new Error(po.error);
+    const reply = await response.json();
+    if (!response.ok) throw new Error(reply.error);
     if (!jobs.includes(job)) return;   // the job was cleared while this was being read
-    Object.assign(po, { id: nextId++, image: URL.createObjectURL(file), name: job.name });
-    pos.push(po);
-    saveImage(po.id, file);
+    // One picture can hold several POs (copied together from Excel): each becomes its own row.
+    const found = reply.orders || [reply];
+    const many = found.length > 1;
+    if (many && singleJob()) throw new Error(`This picture has ${found.length} POs. A Single PO job takes one: choose Multiple POs.`);
+    const picture = many ? `pic${nextId++}` : undefined;
+    found.forEach((po, i) => {
+      Object.assign(po, { id: nextId++, image: URL.createObjectURL(file), name: many ? `${job.name} · PO ${i + 1}` : job.name, picture });
+      pos.push(po);
+      saveImage(po.id, file);
+    });
     jobs = jobs.filter((j) => j !== job);
+    if (many) tellBox(`${found.length} POs read from one picture`,
+      `Check that none is missing: ${found.map((po) => po.contract || '?').join(', ')}. Then check the numbers against the picture.`, 'info');
   } catch (error) {
     job.status = 'failed';
     job.error = error.message;
@@ -279,6 +315,13 @@ function problems(po) {
   if (po.contract && pos.filter((p) => p.contract === po.contract).length > 1) list.push('This contract number was uploaded more than once.');
   return list;
 }
+
+// Where the Check PO screen's second reading differs, until a person has checked that PO.
+function secondNote(po) {
+  const found = isChecked(po) ? [] : differences(po, pos);
+  return found.length ? [`The second reading (Gemini) differs: ${found.map((d) => d.text).join(', ')}.`] : [];
+}
+const allProblems = (po) => [...problems(po), ...secondNote(po)];
 
 const DETAILS = { techpack: ['Tech pack', 'tech pack'], model: ['Model', 'model'], quality: ['Quality', 'quality'] };
 const values = (key) => [...new Set(pos.map((p) => p[key]).filter(Boolean))];
@@ -298,24 +341,25 @@ function refresh() {
   // Any change to the table withdraws the approval, so only what a person has seen is ever approved.
   if (approval && approval.sig !== signature()) {
     approval = null;
-    approvalNote = 'Approval was withdrawn because the table changed. Approve it again.';
+    approvalNote = 'The table changed, so check it again.';
   }
   const approved = isApproved();
   const busy = jobs.some((j) => j.status !== 'failed');
   $('approvalChip').replaceChildren(...(pos.length ? [el('span', {
     className: `badge ${approved ? 'ok' : 'pending'}`,
-    textContent: approved ? `Approved ${approval.at}` : 'Awaiting approval',
+    textContent: approved ? `Checked ${approval.at}` : 'Not checked yet',
   })] : []));
-  $('approve').hidden = approved;
-  $('approve').disabled = busy || !pos.length;
-  $('approve').title = pos.length ? '' : 'Upload and read a PO screenshot first';
-  $('revoke').hidden = !approved;
+  const looked = pos.filter(isChecked).length;
+  $('checkPos').textContent = approved ? '✓ Checked · view' : `Check table${looked ? ` (${looked}/${pos.length})` : ''}`;
+  $('checkPos').classList.toggle('primary', !approved);
+  $('checkPos').disabled = busy || !pos.length;
+  $('checkPos').title = pos.length ? '' : 'Upload and read a PO screenshot first';
   $('export').disabled = busy || !approved;
-  $('export').title = approved ? '' : 'Approve the table first';
+  $('export').title = approved ? '' : 'Check the table first';
   $('export').classList.toggle('primary', approved);
   $('footnote').textContent = approved
-    ? 'Approved. Download the Excel file if you need it, then go on to step 2 (BOM). Any change withdraws the approval.'
-    : approvalNote || 'Check every row against its screenshot, then approve the table. Download and step 2 (BOM) unlock after approval. To fix a value, press Edit table.';
+    ? 'Checked. Download the Excel file if you need it, then go on to step 2 (BOM). Any change means checking again.'
+    : approvalNote || 'Press Check table and go through every PO against its screenshot. Next step and Download unlock when the table is checked.';
   // The approved table is kept for other pages.
   if (approved) {
     sessionStorage.setItem('poRows', JSON.stringify(pos.map(({ contract, color, sizes }) => ({ contract, color, sizes }))));
@@ -330,12 +374,13 @@ function refresh() {
   const issues = [];
   let flagged = 0;
   for (const po of pos) {
-    const list = problems(po);
+    const list = allProblems(po);
     if (list.length) flagged++;
     po.totalCell.textContent = rowTotal(po);
     po.totalCell.classList.toggle('bad', po.statedTotal !== null && rowTotal(po) !== po.statedTotal);
     po.totalCell.title = po.statedTotal !== null ? `The PO says ${po.statedTotal}` : '';
     po.tr.classList.toggle('problem', list.length > 0);
+    po.tr.classList.toggle('checked', isChecked(po));
     po.tr.title = list.join('\n');
     for (const text of list) issues.push(`${po.contract || po.name}: ${text}`);
   }
@@ -379,9 +424,9 @@ function input(value, label, onInput, className?) {
 function render() {
   // The PO screenshots as a strip of small pictures; click one to see it large.
   const shots = pos.filter((p) => p.image).sort(byContract);
-  $('thumbs').replaceChildren(...shots.map((po) => el('button', { type: 'button', className: 'thumb', title: `PO ${po.contract || po.name}: click to enlarge`,
+  $('thumbs').replaceChildren(...onePerPicture(shots).map((po) => el('button', { type: 'button', className: 'thumb', title: `PO ${contractsOn(po, shots) || po.name}: click to enlarge`,
     onclick: () => { $('viewerBody').replaceChildren(el('img', { src: po.image, className: 'big', alt: `PO ${po.contract}` })); $('viewer').showModal(); } },
-  el('img', { src: po.image, alt: '' }), el('span', { textContent: po.contract || po.name }))));
+  el('img', { src: po.image, alt: '' }), el('span', { textContent: po.picture ? `${shots.filter((q) => q.picture === po.picture).length} POs` : po.contract || po.name }))));
   $('drop').classList.toggle('compact', pos.length > 0);
   $('jobs').replaceChildren(...jobs.map((job) => el('div', { className: `job ${job.status}` },
     job.status === 'reading' ? el('span', { className: 'spinner' }) : '',
@@ -444,10 +489,9 @@ const sheetData = () => JSON.stringify({
   })),
 });
 const post = (url) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: sheetData() });
-const flaggedCount = () => pos.filter((p) => problems(p).length).length;
 
 async function downloadExcel() {
-  if (!isApproved()) return tellBox('Approve the table first', 'Check the PO table and click Approve, then export.', 'amber');
+  if (!isApproved()) return tellBox('Check the table first', 'Press Check table and go through the POs, then export.', 'amber');
   const response = await post('/api/export');
   if (!response.ok) return tellBox('Export failed', 'The Excel file could not be made. Try again.', 'amber');
   const link = el('a', { href: URL.createObjectURL(await response.blob()), download: 'po-summary.xlsx' });
@@ -464,23 +508,13 @@ const stamp = () => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-$('approve').onclick = async () => {
-  if (!pos.length) return;
-  const blocking = pos.filter((p) => !p.contract || !p.color || rowTotal(p) === 0);
-  if (blocking.length) {
-    return tellBox('The table is not complete', `${blocking.length} row(s) have no contract number, no color or no quantities. Fix them with Edit table first.`, 'amber');
-  }
-  const flagged = flaggedCount();
-  if (flagged && !(await askBox({ title: 'Approve with warnings?', text: `${flagged} PO(s) still have warnings. Check them before approving.`, icon: 'warn', tone: 'amber', ok: 'Approve anyway' }))) return;
+// The table is approved by going through every PO on the Check screen (pocheck.ts); there is no button for it.
+function approveTable() {
+  if (!pos.length || pos.some((p) => !p.contract || !p.color || rowTotal(p) === 0)) return;
   approval = { name: '', at: stamp(), sig: signature() };
   approvalNote = '';
   refresh();
-};
-$('revoke').onclick = () => {
-  approval = null;
-  approvalNote = 'Approval withdrawn.';
-  refresh();
-};
+}
 
 // Shows the spreadsheet exactly as the server would write it, so nothing needs to be downloaded to check it.
 const columnName = (i) => { let n = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) n = String.fromCharCode(65 + ((i - 1) % 26)) + n; return n; };
@@ -509,7 +543,7 @@ $('preview').onclick = async () => {
       return el('tr', {}, el('th', { className: 'rownum', textContent: i + 1 }), ...tds);
     });
     $('sheet').replaceChildren(el('thead', {}, head), el('tbody', {}, ...body));
-    $('sheetNote').textContent = isApproved() ? '' : 'Not approved yet. Approve the table to download this file.';
+    $('sheetNote').textContent = isApproved() ? '' : 'Not checked yet. Check the table to download this file.';
     $('dlgDownload').disabled = !isApproved();
     $('excelDlg').showModal();
   } catch (error) {
@@ -519,6 +553,9 @@ $('preview').onclick = async () => {
 };
 
 $('edit').onclick = () => { editing = !editing; render(); };
+$('checkPos').onclick = () => openPoCheck({ list: () => pos, problems, changed: refresh, closed: render,
+  approve: approveTable, approved: isApproved, next: () => goStep(2), auto: () => checks?.poCheck === 'auto',
+  about: () => Object.keys(DETAILS).map((k) => `${DETAILS[k][0]} ${values(k).join(' / ') || '?'}`).join('  ·  ') });
 $('addRow').onclick = () => {
   if (singleJob() && pos.length) return void tellOnePo();
   pos.push({ id: nextId++, contract: '', color: '', techpack: '', model: '', quality: '', statedTotal: null,
@@ -547,8 +584,8 @@ $('clear').onclick = async () => {
 $('viewAll').onclick = () => {
   const sorted = pos.filter((p) => p.image).sort(byContract);
   if (!sorted.length) return tellBox('Nothing to show', 'There are no screenshots to show.');
-  $('viewerBody').replaceChildren(el('div', { className: 'gallery' }, ...sorted.map((po) =>
-    el('figure', {}, el('figcaption', { textContent: po.contract || po.name }),
+  $('viewerBody').replaceChildren(el('div', { className: 'gallery' }, ...onePerPicture(sorted).map((po) =>
+    el('figure', {}, el('figcaption', { textContent: contractsOn(po, sorted) || po.name }),
       el('img', { src: po.image, alt: `PO ${po.contract}`, onclick: () => {
         $('viewerBody').replaceChildren(el('img', { src: po.image, className: 'big', alt: `PO ${po.contract}` }));
       } })))));
@@ -571,7 +608,16 @@ for (const type of ['dragover', 'drop', 'dragleave']) {
     if (type === 'drop') (inBom ? addBoms : inPat ? addPats : addFiles)([...(e as any).dataTransfer.files]);
   });
 }
-window.addEventListener('paste', (e) => { if (e.clipboardData.files.length) addFiles([...e.clipboardData.files]); });
+// Ctrl+V adds to the step that is open. Nothing is added from other pages, the job type choice or the marker sheets.
+window.addEventListener('paste', (e) => {
+  const files = [...e.clipboardData.files];
+  if (!files.length || $('page-create').hidden || $('flow').hidden) return;
+  // A value copied from Excel comes with a picture of the cell too: pasted into a box, it is only the value.
+  if ((e.target as any).closest?.('input, textarea') && e.clipboardData.getData('text/plain')) return;
+  if (step === 1) addFiles(files);
+  else if (step === 2) addBoms(files);
+  else if (step === 3) addPats(files);
+});
 
 // A reply that is not JSON usually means the server is an older version without this feature.
 async function readReply(response) {
@@ -595,7 +641,24 @@ function addBoms(files) {
     if (!/^image\//.test(file.type)) continue;
     const job = { id: nextId++, name: file.name || 'pasted screenshot', status: 'waiting', error: '' };
     bomJobs.push(job);
-    bomWaiting.push({ file, job });
+    queueBom(file, job);
+  }
+  renderBom(true);
+}
+
+// A picture that holds several BOM tables is cut first, so that each BOM is read on its own.
+async function queueBom(file, job) {
+  const parts = await splitTables(file);
+  if (!bomJobs.includes(job)) return;   // the job was cleared in the meantime
+  if (parts.length < 2) bomWaiting.push({ file, job });
+  else {
+    bomJobs = bomJobs.filter((j) => j !== job);
+    for (const part of parts) {
+      const own = { id: nextId++, name: part.name, status: 'waiting', error: '' };
+      bomJobs.push(own);
+      bomWaiting.push({ file: part, job: own });
+    }
+    tellBox(`${parts.length} BOMs found in your picture`, 'Each one gets its own screenshot. Check that each has its color columns and that none is missing.', 'info');
   }
   pumpBoms();
   renderBom(true);
@@ -896,11 +959,17 @@ function shellTable() {
     const input = el('input', { className: 'lenin', placeholder: '0.00', value: plan()[key] || '' });
     input.setAttribute('value', plan()[key] || '');   // kept when the table is copied into the new tab
     input.dataset.key = key;
+    const auto = Boolean(plan()[`tla|${fc.d}`]);
+    const tl = el('input', { className: `lenin tlin${tableLen(fc.d) ? '' : ' empty'}${auto ? ' auto' : ''}`, title: auto ? 'Filled in from the last time this fabric was used. Check it.' : '', placeholder: 'e.g. 8', inputMode: 'decimal', value: tableText(fc.d) });
+    tl.setAttribute('value', tableText(fc.d));
+    tl.setAttribute('aria-label', `Table length in meters for ${fc.name}`);
+    tl.dataset.key = `tl|${fc.d}`;
     const tr = el('tr', { title: `Colors ${fc.colors.join(', ')}` },
       ...(arrows ? [fc.type !== 'SH' && !sharedMarkers() ? el('td', { className: 'move' }) : el('td', { className: 'move' },
         el('button', { type: 'button', className: 'mv up', textContent: '▲', title: 'Move up', disabled: i === 0, 'aria-label': `Move ${fc.name} up` }),
         el('button', { type: 'button', className: 'mv down', textContent: '▼', title: 'Move down', disabled: i === (sharedMarkers() ? fcs.length : shells) - 1, 'aria-label': `Move ${fc.name} down` }))] : []),
       cell(fc.type, 'typ'), cell(fc.name, 'fab'), cell(total, 'qty'),
+      el('td', { className: 'len tlcol' }, tl),
       el('td', { className: 'len' }, input),
       cell(fc.qty ? `${fc.qty} m` : '-', 'bomqty'),
       ...['mf', 'uf', 'mpc', 'upc'].map((k) => el('td', { className: 'calc' }, calcSpan(`sh|${k}:${fc.d}`))));
@@ -909,7 +978,7 @@ function shellTable() {
   });
   const table = el('table', { className: 'shtable' },
     el('thead', {}, el('tr', {}, ...(arrows ? [el('th', { textContent: 'Order' })] : []), el('th', { textContent: 'Type' }), el('th', { textContent: 'Fabric - color' }),
-      el('th', { textContent: 'Pieces' }), el('th', { textContent: 'Fabric length' }), el('th', { textContent: 'Qty (BOM)' }),
+      el('th', { textContent: 'Pieces' }), el('th', { className: 'tlcol' }, 'Table length (m)', ...(fcs.some((fc) => plan()[`tla|${fc.d}`]) ? [el('small', { textContent: 'green = from last time' })] : [])), el('th', { textContent: 'Fabric length' }), el('th', { textContent: 'Qty (BOM)' }),
       el('th', { textContent: 'Maker fabric' }), el('th', { textContent: 'Used fabric' }),
       el('th', { textContent: 'Maker / pc' }), el('th', { textContent: 'Used / pc' }))),
     el('tbody', {}, ...rows));
@@ -1029,12 +1098,13 @@ function qtyMeters(text) {
 // The table-length rule: PCS x Qty (BOM) must not be longer than the table. A marker row is checked with
 // the largest Qty of the fabric-colors it has plies for (all fabric-colors when no plies are typed yet).
 function tableCheck(pcs, plied, fcs) {
-  const table = tableLength();
-  const fabrics = (plied.length ? plied : fcs).filter((fc) => fc.qty > 0);
-  if (!pcs || !table || !fabrics.length) return null;
-  const widest = fabrics.reduce((a, b) => (b.qty > a.qty ? b : a));
-  const length = pcs * widest.qty;
-  return { table, qty: widest.qty, fabric: widest.name, length, ok: length <= table + 1e-9 };
+  const fabrics = (plied.length ? plied : fcs).filter((fc) => fc.qty > 0 && tableLen(fc.d));
+  if (!pcs || !fabrics.length) return null;
+  // Each fabric has its own table length: the one with the least room decides.
+  const room = (fc) => tableLen(fc.d) - pcs * fc.qty;
+  const tight = fabrics.reduce((a, b) => (room(b) < room(a) ? b : a));
+  const table = tableLen(tight.d), length = pcs * tight.qty;
+  return { table, qty: tight.qty, fabric: tight.name, length, ok: length <= table + 1e-9 };
 }
 
 // The fabric-colors (columns) of the sheet being worked on: { d (key), name, type, qty (m), order, contracts, colors }.
@@ -1059,7 +1129,7 @@ function sheetFabrics(sheet, taken = []) {
       const clash = taken.some((f) => f.d === key);
       const d = clash ? `${key}_${row.type}` : key;
       const name = suffix ? `${g.name} · ${suffix}` : clash ? `${g.name} · ${row.type}` : g.name;
-      if (!out.some((f) => f.d === d)) out.push(fabricEntry(d, g, row.type, name));
+      if (!out.some((f) => f.d === d)) out.push({ ...fabricEntry(d, g, row.type, name), dev: row.dev, pat: row.code });
     }
   }
   return out;
@@ -1106,6 +1176,42 @@ const plan = () => {
 };
 const sheetPos = () => (sheetCtx && sheetCtx.pos) || pos;
 
+// The style, as the pattern details give it (BULK STY), or else the model of the POs.
+function styleNo() {
+  for (const t of pats) {
+    const i = t.headers.findIndex((h) => /bulk/i.test(h));
+    const found = i < 0 ? '' : fabricRows(t).map((row) => String(row[i] ?? '').trim()).find(Boolean);
+    if (found) return found;
+  }
+  return values('model').join('+');
+}
+
+// A name for each marker that has sizes or plies, made from the pattern details (the team has no format of its own):
+// style - fabric article - fabric - color - M number. SHELL markers have no color, as the shell colors share them.
+// Returns { row id: name }. See knowledge/marker-making-process.md.
+function markerNames(fcs) {
+  const v = (r, c) => Number(plan()[`mk|${r}|${c}`]) || 0;
+  const sizes = groups()[0].sizes;
+  const clean = (s) => String(s ?? '').replace(/[^\w+]/g, '').toUpperCase();
+  const style = clean(styleNo());
+  const shell = [...new Set(fabricKinds().shell.map((f) => f.dev).filter(Boolean))].join('+');
+  // A SHELL sheet the user added has its own name, so that two sheets do not give the same marker names.
+  const shellName = sheetCtx && sheetCtx.kind === 'shell' && sheetCtx.id !== 'shell' ? clean(sheetCtx.name) : 'SHELL';
+  const count: Record<string, number> = {}, names: Record<string, string> = {};
+  for (const r of markerLayout().rows) {
+    const plied = fcs.filter((fc) => v(r, `pl:${fc.d}`) > 0);
+    if (!plied.length && !sizes.some((s) => v(r, `s${s}`))) continue;
+    const fc: any = plied[0] || (fcs.length === 1 ? fcs[0] : null);
+    if (!sharedMarkers() && !fc) continue;   // which fabric it is for is not known yet
+    const parts = sharedMarkers() || fc.type === 'SH' ? [style, shell, shellName]
+      : [style, fc.dev, `${fc.type === 'COD' ? 'COR' : fc.type}${clean(fc.pat)}`, clean(fc.d.split('_')[1])];
+    const start = parts.filter(Boolean).join('-');
+    count[start] = (count[start] || 0) + 1;
+    names[r] = `${start}-M${String(count[start]).padStart(2, '0')}`;
+  }
+  return names;
+}
+
 // The calculations of the SHELL-INT sheet. For each marker row:
 // Marker and layer lengths are plain numbers as typed, with no unit (the user's rule).
 //   LAYER LENGTH = MARKER LENGTH + 1 (unless typed)                PCS = sum of the size ratios
@@ -1125,6 +1231,8 @@ function markerCalc() {
   const tot = {}, planned = {};
   for (const fc of fcs) { tot[fc.d] = { cq: 0, mf: 0, uf: 0 }; planned[fc.d] = {}; }
   const tooLong = [];
+  const names = markerNames(fcs);
+  for (const [r, name] of Object.entries(names)) out[`mk|${r}|name`] = name;   // shown until a name is typed
   for (const r of markerLayout().rows) {
     const len = n(v(r, 'length'));
     const layer = v(r, 'layer') !== '' ? n(v(r, 'layer')) : (v(r, 'length') !== '' ? len + LAYER_EXTRA : 0);
@@ -1136,7 +1244,8 @@ function markerCalc() {
     if (check && !check.ok) {
       const at = markerLayout().rows.indexOf(r) + 1;
       out[`lim|${r}`] = `${fmt(pcs)} pcs × ${check.qty} m = ${fmt(check.length)} m, longer than the ${check.table} m table`;
-      tooLong.push(`row ${at}${v(r, 'name') ? ` (${v(r, 'name')})` : ''}: ${fmt(pcs)} × ${check.qty} m = ${fmt(check.length)} m`);
+      const named = v(r, 'name') || names[r];
+      tooLong.push(`row ${at}${named ? ` (${named})` : ''}: ${fmt(pcs)} × ${check.qty} m = ${fmt(check.length)} m, table ${check.table} m`);
     }
     for (const fc of fcs) {
       const plies = n(v(r, `pl:${fc.d}`));
@@ -1171,12 +1280,13 @@ function markerCalc() {
       [`sh|mpc:${fc.d}`]: t.cq ? (t.mf / t.cq).toFixed(2) : '', [`sh|upc:${fc.d}`]: t.cq ? (t.uf / t.cq).toFixed(2) : '' });
   }
   // The line above the marker plan: the most PCS a marker can have, or which rows are too long.
-  const table = tableLength(), qmax = Math.max(0, ...fcs.map((fc) => fc.qty));
-  const each = !sharedMarkers() && table ? fcs.filter((fc) => fc.qty > 0).map((fc) => `${fc.name} ${Math.floor((table + 1e-9) / fc.qty)}`) : [];
-  if (!tooLong.length && each.length) out['mk|limits'] = `✓ Table ${table} m · most PCS per marker: ${each.join(' · ')}`;
-  else if (tooLong.length) out['mk|limits'] = `⚠ Too long for the ${table} m table (PCS × Qty must be ${table} m or less): ${tooLong.join(' · ')}`;
-  else if (table && qmax) out['mk|limits'] = `✓ Table ${table} m · Qty up to ${qmax} m · at most ${Math.floor((table + 1e-9) / qmax)} PCS per marker`;
-  else out['mk|limits'] = table ? 'No Qty in the BOM, so the table length cannot be checked.' : '← Type the cutting table length (in meters) to check the markers and use Auto plan.';
+  const typedAll = fcs.every((fc) => tableLen(fc.d)), withQty = fcs.filter((fc) => fc.qty > 0);
+  const mostPcs = (fc) => Math.floor((tableLen(fc.d) + 1e-9) / fc.qty);
+  if (tooLong.length) out['mk|limits'] = `⚠ Too long for the table (PCS × Qty must not be more than the table length): ${tooLong.join(' · ')}`;
+  else if (!typedAll) out['mk|limits'] = 'Type the table length of each fabric in the table above, to check the markers and use Auto plan.';
+  else if (!withQty.length) out['mk|limits'] = 'No Qty in the BOM, so the table length cannot be checked.';
+  else if (!sharedMarkers()) out['mk|limits'] = `✓ Most PCS per marker: ${withQty.map((fc) => `${fc.name} ${mostPcs(fc)} (table ${tableLen(fc.d)} m)`).join(' · ')}`;
+  else out['mk|limits'] = `✓ At most ${Math.min(...withQty.map(mostPcs))} PCS per marker`;
   return out;
 }
 
@@ -1217,11 +1327,15 @@ window.autoPlan = async (reset = false, method = planMethod()) => {
   const sheet = sheetCtx;   // kept: after waiting for the server, the same sheet is filled
   const sizes = groups()[0].sizes;
   const fcs = fabricColors();
-  const table = tableLength();
   if (!fcs.length) return { msg: 'There are no fabric-colors to plan.' };
-  if (!table) return { msg: 'Type the cutting table length first (the box above the marker plan).' };
+  const noLength = fcs.filter((fc) => !tableLen(fc.d));
+  if (noLength.length) return { msg: `Type the table length of ${noLength.map((fc) => fc.name).join(', ')} first (in the table above the marker plan).` };
   const orders = fcs.map((fc) => sizes.map((s) => Math.max(0, Math.round(Number(fc.order[s]) || 0))));
-  const most = (qty) => Math.min(200, Math.floor((table + 1e-9) / qty));
+  // Read now: after waiting for the server, the sheet is no longer the one being worked on, and plan() would give
+  // another sheet's lengths.
+  const lengths = new Map(fcs.map((fc) => [fc.d, tableLen(fc.d)]));
+  const most = (fc) => Math.min(200, Math.floor((lengths.get(fc.d) + 1e-9) / fc.qty));
+  const tooShort = (fc) => `The ${lengths.get(fc.d)} m table is shorter than one piece of ${fc.name} (${fc.qty} m).`;
   const ask = async (body) => {
     const response = await fetch('/api/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const answer = await readReply(response);
@@ -1231,8 +1345,10 @@ window.autoPlan = async (reset = false, method = planMethod()) => {
   if (sharedMarkers()) {
     const qty = Math.max(0, ...fcs.map((fc) => fc.qty));
     if (!qty) return { msg: 'The BOM shell row has no Qty, so the most PCS per marker is not known.' };
-    maxPcs = most(qty);
-    if (maxPcs < 1) return { msg: `The ${table} m table is shorter than one piece (${qty} m).` };
+    const withQty = fcs.filter((fc) => fc.qty > 0);
+    const short = withQty.find((fc) => most(fc) < 1);
+    if (short) return { msg: tooShort(short) };
+    maxPcs = Math.min(...withQty.map(most));   // the markers are shared, so every fabric's table counts
     reply = await ask({ orders, max_pcs: maxPcs, seconds: 10, method, split: true });
     if (reply.error) return { msg: reply.error };
   } else {
@@ -1244,8 +1360,10 @@ window.autoPlan = async (reset = false, method = planMethod()) => {
     if (shells.length) {
       const qty = Math.max(...shells.map((i) => fcs[i].qty));
       if (!qty) return { msg: 'The BOM shell row has no Qty, so the most PCS per marker is not known.' };
-      if (most(qty) < 1) return { msg: `The ${table} m table is shorter than one piece (${qty} m).` };
-      const answer = await ask({ orders: shells.map((i) => orders[i]), max_pcs: most(qty), seconds: 10, method, split: true });
+      const withQty = shells.map((i) => fcs[i]).filter((fc) => fc.qty > 0);
+      const short = withQty.find((fc) => most(fc) < 1);
+      if (short) return { msg: tooShort(short) };
+      const answer = await ask({ orders: shells.map((i) => orders[i]), max_pcs: Math.min(...withQty.map(most)), seconds: 10, method, split: true });
       if (answer.error) return { msg: answer.error };
       for (const m of answer.markers) reply.markers.push({ ratio: m.ratio, split: m.split, plies: fcs.map((_, j) => (shells.includes(j) ? m.plies[shells.indexOf(j)] : 0)), focus: shells[m.focus] });
       reply.lays += answer.lays;
@@ -1255,9 +1373,9 @@ window.autoPlan = async (reset = false, method = planMethod()) => {
     for (const [i, fc] of fcs.entries()) {
       if (shells.includes(i)) continue;
       if (!fc.qty) return { msg: `The BOM gives no Qty for ${fc.name}, so the most PCS per marker is not known.` };
-      if (most(fc.qty) < 1) return { msg: `The ${table} m table is shorter than one piece of ${fc.name} (${fc.qty} m).` };
+      if (most(fc) < 1) return { msg: tooShort(fc) };
       if (!orders[i].some(Boolean)) continue;
-      const body = { orders: [orders[i]], max_pcs: most(fc.qty), seconds: 6, method: 'order' };
+      const body = { orders: [orders[i]], max_pcs: most(fc), seconds: 6, method: 'order' };
       const key = JSON.stringify(body);
       if (!answers.has(key)) answers.set(key, await ask(body));
       const answer = answers.get(key);
@@ -1280,6 +1398,11 @@ function fillPlan(reply, { reset, method, sizes, fcs, maxPcs }) {
     if (m) delete plan()[k];
   }
   while (l.rows.length < reply.markers.length) l.rows.push(l.next++);
+  // The cutting department wants most of the pieces first (knowledge/marker-plan.md): the biggest cut quantity on top.
+  // Shell markers are ordered together; every other fabric keeps its own together, as one fabric is cut at a time.
+  const group = (mk) => (sharedMarkers() || fcs[mk.focus].type === 'SH' ? -1 : mk.focus);
+  const sum = (list) => list.reduce((a, b) => a + b, 0);
+  reply.markers.sort((a, b) => group(a) - group(b) || sum(b.ratio) * sum(b.plies) - sum(a.ratio) * sum(a.plies));
   // The values are not written here: the sheet tab fills them in one marker at a time, so the user sees it.
   // The order a marker maker works in: the TOTL PLIS of the fabric-color in focus first, then the ratio
   // breakdown that fits those plies, then the same marker for the other fabric-colors.
@@ -1292,7 +1415,7 @@ function fillPlan(reply, { reset, method, sizes, fcs, maxPcs }) {
       { key: `mk|${r}|pl:${focus.d}`, value: String(mk.plies[f]), note: `${head}: ${mk.plies[f]} TOTL PLIS for ${focus.name}` },
       ...used.map((s) => ({ key: `mk|${r}|s${s}`, value: String(mk.ratio[sizes.indexOf(s)]),
         note: mk.split ? `${head}: ${mk.plies[f]} plies could cut more than fits on the table, so these sizes go in this marker and the rest in another`
-          : `${head}: ratio breakdown for ${mk.plies[f]} plies (left ÷ ${mk.plies[f]})` })),
+          : `${head}: ratio breakdown for ${mk.plies[f]} plies` })),
       ...fcs.map((fc, j) => ({ fc, j })).filter(({ j }) => j !== f && mk.plies[j] > 0)
         .map(({ fc, j }) => ({ key: `mk|${r}|pl:${fc.d}`, value: String(mk.plies[j]), note: `${head}: same marker for ${fc.name}, ${mk.plies[j]} plies` })),
     ];
@@ -1306,8 +1429,8 @@ function fillPlan(reply, { reset, method, sizes, fcs, maxPcs }) {
   if (!reply.finished) msg = `Plan made with ${n} markers, but some pieces could not be planned: see the left-to-cut rows.`;
   else if (!sharedMarkers()) msg = `Auto plan: ${n} marker${n === 1 ? '' : 's'} (${fcs.some((fc) => fc.type === 'SH') ? 'the shell colors share markers, each other fabric has its own' : 'each fabric has its own'}), ${reply.lays} lays. Every left-to-cut value is 0.`;
   else msg = `Auto plan (${PLAN_METHODS[method]}): ${n} marker${n === 1 ? '' : 's'}, ${reply.lays} lays, at most ${maxPcs} PCS each. Every left-to-cut value is 0.`
-    + (method === 'compare' ? ` Best order: ${reply.order.map((i) => fcs[i].name).join(' → ')}.`
-      + (reply.orders_tried < reply.orders_total ? ` (${reply.orders_tried} of ${reply.orders_total} orders tried.)` : '') : '')
+    + (method === 'compare' && reply.orders_tried < reply.orders_total ? ` (${reply.orders_tried} of ${reply.orders_total} colour orders tried.)` : '')
+    + ' The markers that cut the most pieces are at the top.'
     + (reply.searched_all ? ' No plan with fewer markers was found.' : ' Best plan found in the time limit.');
   return { msg, steps: fill };
 };
@@ -1323,7 +1446,8 @@ function cellFormulaNow(key) {
   const num = (x) => x === '' || x == null ? '0' : String(x);
   const fcName = (d) => (fcs.find((f) => f.d === d) || { name: d }).name;
   const usedRows = markerLayout().rows;
-  const row = (r) => `marker row ${usedRows.indexOf(Number(r)) + 1}${typed(r, 'name') ? ` (${typed(r, 'name')})` : ''}`;
+  const nameOf = (r) => typed(r, 'name') || calc[`mk|${r}|name`] || '';
+  const row = (r) => `marker row ${usedRows.indexOf(Number(r)) + 1}${nameOf(r) ? ` (${nameOf(r)})` : ''}`;
   const sum = (parts) => (parts.length ? parts.join(' + ') : '0');
   const cols = { name: 'MARKER NAME', width: 'MARKER WIDTH', length: 'MARKER LENGTH', eff: 'MARKER EFF' };
   let m;
@@ -1361,6 +1485,10 @@ function cellFormulaNow(key) {
   if (!(m = key.match(/^mk\|(\d+)\|(.+)$/))) return null;
   const [, r, col] = m;
   const at = ` · ${row(r)}`;
+  if (col === 'name') {
+    if (typed(r, 'name')) return { name: `MARKER NAME${at}`, text: 'Typed name. Clear it to use the generated name again.', refs: [] };
+    return { name: `MARKER NAME${at}`, text: calc[key] ? '= style - article - fabric - color - number, from the pattern details · you can change it' : 'A name appears when the marker has sizes.', refs: [] };
+  }
   if (col === 'layer') {
     if (typed(r, 'layer')) return { name: `LAYER LENGTH${at}`, text: `Typed value: ${typed(r, 'layer')}. Clear it to use MARKER LENGTH + 1 again.`, refs: [] };
     return { name: `LAYER LENGTH${at}`, text: `= MARKER LENGTH + 1 = ${num(typed(r, 'length'))} + 1 = ${calc[key] || '(type the MARKER LENGTH first)'} · you can type over it`, refs: [`mk|${r}|length`] };
@@ -1521,6 +1649,7 @@ function markerTable() {
   const tagged = (node, c) => { node.dataset.col = c.id; return node; };
   const cellFor = (r, c) => tagged(
     c.kind === 'layer' ? box(r, 'layer', { className: 'layer' }, true)
+      : c.id === 'name' ? box(r, 'name', { ...look(c), className: 'mname' }, true)
       : c.kind === 'pcs' ? out(`mk|${r}|pcs`, { className: 'pcs' })
         : c.block ? out(`mk|${r}|${c.block}:${c.fc}`, look(c))
           : box(r, c.id, look(c)), c);
@@ -1566,21 +1695,8 @@ function markerTable() {
 
 // The toolbar above the marker plan (used by markerGrid in the sheet tab).
 const FILL_COLORS = ['#ffe27a', '#ffc9c9', '#c6efce', '#cfe3ff', '#e4d4f7', '#ffd8a8', '#d9d9d9', '#ffffff'];
-// The cutting table length, typed in the marker plan where it is used. Saved like the other sheet values
-// (key tablelen); the sheet tab's input listener sends it to the main page, which works the plan out again.
-function tableLengthBox() {
-  const input = el('input', { type: 'text', inputMode: 'decimal', autocomplete: 'off', value: sheetValues.tablelen || '',
-    placeholder: 'e.g. 12', 'aria-label': 'Cutting table length in meters', title: 'The length of the cutting table, in meters' });
-  input.dataset.key = 'tablelen';
-  input.setAttribute('value', sheetValues.tablelen || '');   // an attribute, so it survives the copy into the sheet tab
-  return el('label', { className: `tablelen tlinline${tableLength() ? '' : ' empty'}` },
-    el('span', { className: 'tlicon', innerHTML: icon('ruler') }),
-    el('span', { className: 'tltext' }, el('span', { className: 'tllabel', textContent: 'Cutting table length' }),
-      el('span', { className: 'tlsub', textContent: 'Needed before the marker plan' })),
-    el('span', { className: 'tlbox' }, input, el('span', { className: 'tlunit', textContent: 'm' })));
-}
 // The marker plan: its tools and table. Rule: nothing can be drawn in it before the cutting table length
-// is typed; the ribbon and the table are inert (no clicks, no typing) until then.
+// of every fabric is typed; the ribbon and the table are inert (no clicks, no typing) until then.
 // The formula bar of a table card: a click on a cell of that card shows its formula here (see showFormula).
 function formulaBar() {
   return el('div', { className: 'fbar' }, el('span', { className: 'fx', textContent: 'fx' }),
@@ -1588,11 +1704,11 @@ function formulaBar() {
     el('span', { className: 'ftext', textContent: 'Its formula shows here, with the numbers it uses.' }));
 }
 function markerPlanArea() {
-  const locked = !tableLength();
+  const locked = !fabricColors().every((fc) => tableLen(fc.d));
   const area = el('div', { className: `mplan${locked ? ' locked' : ''}` }, markerTools(),
     el('div', { className: 'mlock', role: 'status' },
-      el('b', { textContent: 'Type the cutting table length first.' }),
-      el('span', { textContent: ' The marker plan opens when the length (in meters) is in the box above.' })),
+      el('b', { textContent: 'Type the table length of each fabric first.' }),
+      el('span', { textContent: ' The marker plan opens when every fabric in the table above has its length (in meters).' })),
     formulaBar(),
     el('div', { className: 'scroll mlockable' }, markerTable()));
   if (locked) area.querySelectorAll('.mlockable').forEach((n) => n.setAttribute('inert', ''));
@@ -1658,7 +1774,7 @@ function markerToolsBody() {
   const pick = el('input', { type: 'color', className: 'swpick', title: 'Any other color' });
   pick.setAttribute('value', FILL_COLORS[0]);   // an attribute, so it survives the copy into the sheet tab
   return el('div', { className: 'mtools' },
-    el('div', { className: 'mstatusrow' }, tableLengthBox(), el('div', { className: 'mlimit' }, calcSpan('mk|limits')), el('span', { className: 'gstatus' })),
+    el('div', { className: 'mstatusrow' }, el('div', { className: 'mlimit' }, calcSpan('mk|limits')), el('span', { className: 'gstatus' })),
     el('div', { className: 'ribbon mlockable' },
       group('Fill color',
         el('div', { className: 'swatches' }, ...FILL_COLORS.map(swatch)), pick,
@@ -1724,6 +1840,7 @@ window.setSheetFold = (key, open) => {
 const BLOCK_ICONS: [RegExp, string, string][] = [[/^(shell|contrast|interlining) /i, 'layers', 'green'], [/marker plan/i, 'step4', 'blue'], [/quantit/i, 'table', 'purple'], [/merged|color/i, 'palette', 'amber']];
 const sheetContents = (sheet) => inSheet(sheet, () => sheetBlocks(sheet));
 function sheetBlocks(sheet) {
+  fillKnownLengths();   // first: the marker plan is locked or open by these
   const blocks = [];
   let block = null;
   for (const node of sheetContentsRaw(sheet)) {
@@ -2193,11 +2310,54 @@ function coverage(list = sheetList()) {
 }
 
 // Only the sheet names are shown here; clicking one opens that sheet in a pop-up window.
-// The cutting table length (in meters) must be given before a sheet can be opened.
-const tableLength = () => {
-  const n = Number(String(sheetValues.tablelen || '').replace(',', '.'));
+// The cutting table length (in meters) is typed for each fabric of a sheet (see knowledge/marker-making-process.md).
+// A job saved when there was one length for the whole job shows that one until a fabric gets its own.
+const tableText = (d) => String(plan()[`tl|${d}`] ?? sheetValues.tablelen ?? '');
+const tableLen = (d) => {
+  const n = Number(tableText(d).replace(',', '.'));
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
+// The length last typed for each fabric-color is remembered on the server, and filled in on the next sheet that has
+// that fabric-color (shown in green, to be checked). The job keeps its own copy, so a later change leaves it alone.
+let knownLengths: Record<string, number> = {};
+const loadLengths = () => fetch('/api/table-lengths').then((r) => (r.ok ? r.json() : null))
+  .then((reply) => { if (reply) knownLengths = reply.lengths; }).catch(() => {});
+loadLengths();
+loadChecks();
+const lengthName = (fc) => fc.name.split(' · ')[0];
+function fillKnownLengths() {
+  let filled = false;
+  for (const fc of fabricColors()) {
+    const known = knownLengths[lengthName(fc)];
+    if (!known || sheetValues.tablelen || plan()[`tl|${fc.d}`] !== undefined) continue;
+    Object.assign(plan(), { [`tl|${fc.d}`]: String(known), [`tla|${fc.d}`]: '1' });
+    filled = true;
+  }
+  if (filled) queueMicrotask(saveState);
+}
+// Saved shortly after the typing stops, so that "1" on the way to "12" is not what is remembered.
+const lengthTimers = new Map<string, number>();
+function rememberLength(d) {
+  const fc = fabricColors().find((f) => f.d === d), length = tableLen(d);
+  if (!fc || !length || /\?/.test(lengthName(fc))) return;
+  const fabric = lengthName(fc);
+  clearTimeout(lengthTimers.get(fabric));
+  lengthTimers.set(fabric, window.setTimeout(() => {
+    knownLengths[fabric] = length;
+    fetch('/api/table-lengths', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fabric, length }) }).catch(() => {});
+  }, 1500));
+}
+// The table lengths of a sheet in words, for its Excel file: "8 m", or one per fabric when they differ.
+const sheetTables = (sheet) => inSheet(sheet, () => {
+  const fcs = fabricColors(), typed = fcs.filter((fc) => tableLen(fc.d));
+  if (!typed.length) return '';
+  const lengths = [...new Set(typed.map((fc) => tableLen(fc.d)))];
+  return lengths.length === 1 && typed.length === fcs.length ? `${lengths[0]} m` : typed.map((fc) => `${fc.name} ${tableLen(fc.d)} m`).join(', ');
+});
+
+// The marker rows of the current sheet that have sizes or plies.
+const markersMade = () => markerLayout().rows.filter((r) => Object.keys(plan())
+  .some((k) => k.startsWith(`mk|${r}|`) && (/\|s\d+$/.test(k) || /\|pl:/.test(k)))).length;
 
 function renderSheetTabs(sheets) {
   const manual = manualMode();
@@ -2207,19 +2367,27 @@ function renderSheetTabs(sheets) {
   else if (!sheets.length && !manForm) manForm = freshManForm();
   const blocks = sheets.map((s, i) => {
     const [tone, kind] = sheetTone(s);
-    const card = el('button', { className: `stab sheetcard ${tone}${sheetIsDone(s) ? ' done' : ''}`, title: `Open ${s.name} in a new tab`, onclick: () => openSheet(s, i, sheets.length) },
+    const card = el('button', { className: `stab sheetcard ${tone}${sheetIsDone(s) ? ' done' : ''}`, title: `Open ${s.name} in a new tab`, onclick: () => openSheet(s) },
       el('span', { className: 'scicon', innerHTML: icon(kind === 'Interlining' ? 'layers' : 'step4') }),
       el('span', { className: 'sctext' }, el('span', { className: 'scname', textContent: s.name }),
         el('span', { className: 'scmeta', textContent: `${kind}${s.merged ? ` · ${s.merged} rows merged` : ''} · sheet ${i + 1}${s.added ? ' · added by you' : s.edited ? ' · colors changed' : ''} · ${sheetIsDone(s) ? 'done' : 'open'}` })),
       el('span', { className: 'scgo', innerHTML: icon('arrow') }));
+    const [made, how] = inSheet(s, () => [markersMade(), window.planMode() === 'auto' ? 'auto plan' : 'by hand']);
+    card.insertBefore(el('span', { className: `scplan${made ? ' has' : ''}`, textContent: made ? `${made} marker${made === 1 ? '' : 's'} · ${how}` : 'No plan yet' }), card.lastElementChild);
     return el('section', { className: 'sheetblock' }, card, colorLine(s), sheetFabricBoxes(s));
   });
   const hidden = manual ? [] : buildSheets().hidden;
   const issues = coverage(sheets);
-  const choiceLine = (text) => el('div', { className: 'choiceline' }, el('span', { textContent: `${text} (chosen in step 3)` }),
-    el('button', { type: 'button', className: 'link', textContent: 'Change', onclick: () => goStep(3) }));
-  const choice = el('div', {}, ...(interliningAsked() && liningAnswer() ? [choiceLine(liningText().replace(/^./, (c) => c.toUpperCase()))] : []),
-    ...(cordQuestion() && cordMerge ? [choiceLine(`Cordura: ${cordMerge === 'yes' ? 'connected with the CON sheets' : 'on its own sheet'}`)] : []));
+  // What was answered in step 3, in one row: a chip per answer and one button to go back and change them.
+  const answered = (what, answer) => el('span', { className: 'choicechip' }, el('span', { textContent: what }), el('b', { textContent: answer }));
+  const chips = [
+    ...(interliningAsked() && liningAnswer() ? [answered('Interlining', liningAnswer() === 'con' ? 'Merged with the CON sheets'
+      : !interliningQuestion() ? 'On its own sheet' : liningAnswer() === 'yes' ? 'Merged into one sheet' : 'Separate sheets')] : []),
+    ...(cordQuestion() && cordMerge ? [answered('Cordura', cordMerge === 'yes' ? 'With the CON sheets' : 'On its own sheet')] : []),
+  ];
+  const choice = !chips.length ? '' : el('div', { className: 'choicebar' },
+    el('span', { className: 'choicehead', textContent: 'Your choices in step 3' }), ...chips,
+    el('button', { type: 'button', className: 'btn small choicechange', textContent: 'Change', onclick: () => goStep(3) }));
   const formOpen = manual ? Boolean(manForm) : Boolean(newForm);
   $('patTabs').replaceChildren(
     modeSwitch(),
@@ -2612,7 +2780,7 @@ function drawCompare(force = false) {
       el('div', { className: 'cmphead' }, el('strong', { textContent: `${title} · ${count}` }), el('span', { className: 'cmpzoom' }, 'Size', range, label)), body);
   };
   const grid = el('div', { className: 'cmpgrid' },
-    panel('POs', list.length, 'pos', list.length ? list.map((p) => shot(p, `PO ${p.contract || ''} · color ${p.color || ''}`, `PO ${p.contract}`)) : [el('div', { className: 'cmpnone', textContent: 'No PO yet' })]),
+    panel('POs', list.length, 'pos', list.length ? onePerPicture(list).map((p) => shot(p, p.picture ? `PO ${contractsOn(p, list)}` : `PO ${p.contract || ''} · color ${p.color || ''}`, `PO ${p.contract}`)) : [el('div', { className: 'cmpnone', textContent: 'No PO yet' })]),
     panel('BOMs', boms.length, 'boms', boms.length ? boms.map((b) => shot(b, b.name, `BOM ${b.name}`)) : [el('div', { className: 'cmpnone', textContent: 'No BOM uploaded' })]));
   const grip = el('div', { className: 'cmpgrip', title: 'Drag to change the width', role: 'separator', 'aria-orientation': 'vertical' });
   const stop = () => { grip.classList.remove('drag'); document.body.classList.remove('dragging'); };
@@ -2653,6 +2821,7 @@ const openTabs = new Set<any>();
 function refreshOpenSheets() {
   for (const tab of openTabs) {
     if (tab.closed) { openTabs.delete(tab); continue; }
+    if (!tab.showSheet) continue;   // still loading: it takes the sheets as they are when it asks
     const i = sheetList().findIndex((s) => s.id === tab.sheetId);
     if (i < 0) { tab.close(); openTabs.delete(tab); } else if (tab.showSheet) tab.showSheet(i);
   }
@@ -2720,6 +2889,16 @@ function askBox(o) {
     buttons.append(ok);
     box.append(buttons);
     wrap.append(box);
+    if (o.hint) {   // a Hint button in the corner (see guide.ts)
+      box.dataset.hint = o.hint;
+      const help = make('button', 'hintbtn askhint');
+      help.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg><span>Hint</span>';
+      help.type = 'button';
+      help.tabIndex = -1;   // Enter must keep meaning the main button
+      help.onmousedown = (e) => e.preventDefault();
+      help.onclick = () => document.dispatchEvent(new Event('gd-hint'));
+      box.append(help);
+    }
     let closed = false;
     const done = (answer) => {
       if (closed) return;
@@ -2746,7 +2925,7 @@ function askBox(o) {
     wrap.addEventListener('mousedown', (e) => { if ((e.target as any) === wrap) done(!cancel); });
     document.addEventListener('keydown', key, true);
     document.body.append(wrap);
-    (radios.find((r) => r.checked) || ok).focus();   // on the choices, the arrow keys change the choice
+    (radios.find((r) => r.checked) || (o.safe && cancel) || ok).focus();   // on the choices, the arrow keys change the choice
   });
 }
 const tellBox = (title, text, tone = 'info') => askBox({ title, text, ok: 'OK', cancel: null, tone, icon: tone === 'info' ? 'info' : 'warn' });
@@ -2810,6 +2989,23 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.closest && e.target.closest('span.shhome')) leaveSheet(true); });
 document.addEventListener('click', (e) => { if (e.target.closest('.shback')) leaveSheet(false); });
+// The boxes of the fabrics table (Table length, Fabric length): the arrow keys and Enter move between them, as in
+// Excel. Left and Right leave a box only from the end of its text, so that the text can still be edited.
+document.addEventListener('keydown', (e) => {
+  const input = e.target, k = e.key;
+  if (!input.matches || !input.matches('table.shtable td input') || e.ctrlKey || e.metaKey || e.altKey || (e.shiftKey && k !== 'Enter')) return;
+  const all = input.selectionStart === 0 && input.selectionEnd === input.value.length;
+  const rows = [...input.closest('table').querySelectorAll('tbody tr')];
+  let r = rows.indexOf(input.closest('tr')), c = [...input.closest('tr').querySelectorAll('td input')].indexOf(input);
+  if (k === 'ArrowUp' || (k === 'Enter' && e.shiftKey)) r--;
+  else if (k === 'ArrowDown' || k === 'Enter') r++;
+  else if (k === 'ArrowLeft' && (all || input.selectionEnd === 0)) c--;
+  else if (k === 'ArrowRight' && (all || input.selectionStart === input.value.length)) c++;
+  else return;
+  e.preventDefault();
+  const next = rows[r] && rows[r].querySelectorAll('td input')[c];
+  if (next) { next.focus(); next.select(); }
+});
 // Expand / collapse a reference table (Quantities by size, the merged table).
 document.addEventListener('click', (e) => {
   const head = e.target.closest('.sblock.foldable > .sbhead');
@@ -2829,10 +3025,13 @@ document.addEventListener('input', (e) => {
   if (window.opener && !window.opener.closed && window.sheetMain) {
     window.sheetMain.setSheetValue(key, e.target.value);
     window.sheetMain.applyCalc(document);
-    if (key === 'tablelen') {
-      const ok = Number(e.target.value.trim().replace(',', '.')) > 0;
-      e.target.closest('.tablelen').classList.toggle('empty', !ok);
-      const area = e.target.closest('.mplan');
+    if (key.startsWith('tl|')) {
+      const boxes = [...document.querySelectorAll('input.tlin')];
+      e.target.classList.remove('auto');
+      e.target.title = '';
+      for (const box of boxes) box.classList.toggle('empty', !(Number(box.value.trim().replace(',', '.')) > 0));
+      const ok = !boxes.some((box) => box.classList.contains('empty'));
+      const area = document.querySelector('.mplan');
       if (area) {
         area.classList.toggle('locked', !ok);
         area.querySelectorAll('.mlockable').forEach((n) => n.toggleAttribute('inert', !ok));
@@ -3032,7 +3231,7 @@ function markerGrid() {
   function doUndo() {
     if (inPast()) return say('This is an earlier step of the auto plan. Move the timeline to the end (⏭) to edit.');
     fresh();
-    if (active && active.input && active.input.value !== start && document.activeElement === active.input) {
+    if (active && active.input && active.input.value !== start && !untouched(active.input) && document.activeElement === active.input) {
       setValues([{ cell: active, value: start }], false);
       active.input.select();
       return;
@@ -3266,6 +3465,22 @@ function markerGrid() {
     const cell = byTd(input.closest('td'));
     if (cell && cell !== active && !dragging) select(cell, false, false);
   });
+  // A generated marker name is only shown in its box (as a placeholder). While the box is in use it becomes real
+  // text, so that one character of it can be changed. Left as it was, nothing is kept and it stays generated.
+  const nameBox = (e) => (e.target as any).closest && (e.target as any).closest('table.markertable td.mname input');
+  const untouched = (i) => Boolean(i.closest('td.mname')) && !start && i.value === i.placeholder;
+  document.addEventListener('focusin', (e) => {   // after the one above, so that `start` is still the typed value
+    const input = nameBox(e);
+    if (input && !input.value) input.value = input.placeholder;
+  });
+  document.addEventListener('input', (e) => { const input = nameBox(e); if (input) input.dataset.typed = '1'; });
+  document.addEventListener('focusout', (e) => {
+    const input = nameBox(e);
+    if (!input || !input.value || input.value !== input.placeholder) return;
+    input.value = '';
+    // Changed back to the generated name: forget the typed one. Saved directly, so the formula bar stays on the new cell.
+    if (input.dataset.typed && live()) { main.setSheetValue(input.dataset.key, ''); main.applyCalc(document); }
+  });
   document.addEventListener('change', (e) => {
     if ((e.target as any).matches && (e.target as any).matches('input[data-coltitle]')) {
       if (live()) main.changeLayout('rename', { id: (e.target as any).dataset.coltitle, title: (e.target as any).value });
@@ -3294,7 +3509,7 @@ function markerGrid() {
     else if (k === 'Enter') { stop(); move(e.shiftKey ? -1 : 1, 0, false); }
     else if (k === 'Tab') { stop(); move(0, e.shiftKey ? -1 : 1, false); }
     else if ((k === 'Delete' || k === 'Backspace') && (many || !input)) { stop(); clearSel(); }
-    else if (k === 'Escape' && input && input.value !== start) { stop(); setValues([{ cell: active, value: start }], false); input.select(); }
+    else if (k === 'Escape' && input && input.value !== start && !untouched(input)) { stop(); setValues([{ cell: active, value: start }], false); input.select(); }
     else if (ctrl && (k === 'z' || k === 'Z')) { stop(); doUndo(); }
     else if (ctrl && (k === 'a' || k === 'A')) { stop(); selectAll(); }
     else if (ctrl && (k === 'd' || k === 'D')) {
@@ -3409,11 +3624,13 @@ function markerGrid() {
     const clears = switching ? main.planHasAnything() : main.planHasValues();
     const shared = main.planShared();
     const method = !shared ? (await askBox({ title: 'Make the Auto plan?', icon: 'auto', tone: 'green', ok: 'Make the plan',
+      hint: 'Press Make the plan and the app fills in the marker plan for you. Cancel keeps the plan as it is.',
       text: 'Each fabric gets its own markers, limited by the table length and its Qty in the BOM.',
       listTitle: clears ? 'This will be replaced' : '',
       list: !clears ? [] : switching ? ['Every typed value: names, widths, lengths, ratios, TOTL PLIS…', 'Every fill color', 'Added, deleted and hidden rows and columns']
         : ['The ratios and TOTL PLIS. Marker names, lengths and colors stay.'] }) ? 'order' : '')
       : await askBox({ title: 'Auto plan: choose a method', icon: 'auto', tone: 'green', ok: 'Make the plan', value: main.planMethod(),
+      hint: 'Not sure? Choose Compare all colour orders: it tries every order and keeps the best one. Then press Make the plan.',
       choices: [
         { value: 'order', title: 'My colour order', text: 'Uses the order set with the ▲ ▼ arrows.' },
         { value: 'compare', title: 'Compare all colour orders', text: 'Makes a plan for every order and keeps the best one.' }],
@@ -3684,11 +3901,17 @@ function markerGrid() {
 }
 
 window.setSheetValue = (key, value) => {
-  if (!/^(len\|\w{1,30}|(clr\|)?mk\|[\w:?-]{1,40}\|[\w:?-]{1,40}|tablelen)$/.test(key)) return;
-  value = String(value ?? '').slice(0, key === 'tablelen' ? 10 : 20).trim();
+  if (!/^((len|tl)\|\w{1,30}|(clr\|)?mk\|[\w:?-]{1,40}\|[\w:?-]{1,40})$/.test(key)) return;
+  value = String(value ?? '').slice(0, 20).trim();
   if (key.startsWith('clr|') && value && !/^#[0-9a-f]{6}$/i.test(value)) return;
-  const store = key === 'tablelen' ? sheetValues : plan();
-  if (value === '') delete store[key]; else store[key] = value;
+  const store = plan();
+  // An emptied table length stays empty, so that a remembered or older one does not come back.
+  const isLength = key.startsWith('tl|');
+  if (value === '' && !isLength) delete store[key]; else store[key] = value;
+  if (isLength) {
+    delete store[`tla|${key.slice(3)}`];   // typed by a person now
+    rememberLength(key.slice(3));
+  }
   saveState();
 };
 
@@ -3761,13 +3984,22 @@ async function finishJob(tab) {
 // Before a job is finished: with the Excel file of all sheets, or without it. All sheets done is not all work done
 // (a fabric or a PO color can be in no sheet at all), so what is wrong is listed in the same question.
 let finishing = false;
+// The markers of a sheet that are longer than their table, in words: the warning at Done and at Finish job.
+const tooLongMarkers = (sheet) => inSheet(sheet, () => {
+  const calc = markerCalc();
+  return markerLayout().rows.flatMap((r, i) => (calc[`lim|${r}`] ? [`${sheet.name}, marker row ${i + 1}: ${calc[`lim|${r}`]}.`] : []));
+});
+
 async function askToFinish(tab, list) {
-  const issues = coverage(list);
+  const issues: any[] = [...coverage(list), ...list.flatMap(tooLongMarkers).map((text) => ({ text, long: true }))];
   const answer = await tab.askBox({
     ...(issues.length
-      ? { title: issues.every((line) => line.fabric) ? 'Check the fabrics first' : 'Not everything is in a sheet', text: 'Fix this first, or finish the job as it is.',
-        listTitle: 'Check this', list: issues.map((line) => line.text), listFirst: true, ok: 'Finish anyway', tone: 'amber', icon: 'warn' }
-      : { title: 'All sheets are done', text: 'Finish the job? It goes to your jobs table on Create job, where Edit opens it again.', ok: 'Finish job', tone: 'green' }),
+      ? { title: issues.every((line) => line.long) ? 'A marker is longer than the table' : issues.some((line) => line.long) ? 'Check these before you finish'
+          : issues.every((line) => line.fabric) ? 'Check the fabrics first' : 'Not everything is in a sheet', text: 'Fix this first, or finish the job as it is.',
+        listTitle: 'Check this', list: issues.map((line) => line.text), listFirst: true, ok: 'Finish anyway', tone: 'amber', icon: 'warn',
+        hint: 'Read the list first. Not yet takes you back to fix it. Finish anyway finishes the job as it is.' }
+      : { title: 'All sheets are done', text: 'Finish the job? It goes to your jobs table on Create job, where Edit opens it again.', ok: 'Finish job', tone: 'green',
+        hint: 'To keep the Excel file, leave Download all sheets and finish chosen, then press Finish job. Not yet takes you back.' }),
     cancel: 'Not yet', value: 'download',
     choices: [
       { value: 'download', title: 'Download all sheets and finish', text: 'One Excel file with all marker sheets, the PO, the BOM and the pattern details.' },
@@ -3797,6 +4029,13 @@ window.sheetDone = async (tab, act) => {
   }
   const done = (sheetValues.sheetsdone ||= {});
   const was = Boolean(done[sheet.id]);
+  const long = was ? [] : tooLongMarkers(sheet);
+  if (long.length && !(await tab.askBox({ title: 'A marker is longer than the table', text: 'Fix it first, or mark this sheet done as it is.',
+    listTitle: 'Check this', list: long, ok: 'Done anyway', cancel: 'Fix it', safe: true, tone: 'amber', icon: 'warn',
+    hint: 'Press Fix it. Then check the table length, or make the marker smaller. Done anyway keeps it as it is.' }))) {
+    tab.document.querySelector('table.markertable td.over')?.scrollIntoView({ block: 'center' });   // to the red row
+    return;
+  }
   if (was) delete done[sheet.id]; else done[sheet.id] = true;
   saveState();
   renderSheetTabs(sheetList());
@@ -3805,7 +4044,8 @@ window.sheetDone = async (tab, act) => {
   const next = [...list.keys()].map((k) => (i + 1 + k) % list.length).find((k) => !sheetIsDone(list[k]));
   if (next === undefined) {
     await askToFinish(tab, list);
-  } else if (await tab.askBox({ title: `${sheet.name} is done`, text: `Next sheet: ${list[next].name}`, ok: `Open ${list[next].name}`, cancel: 'Stay here', tone: 'green' })) {
+  } else if (await tab.askBox({ title: `${sheet.name} is done`, text: `Next sheet: ${list[next].name}`, ok: `Open ${list[next].name}`, cancel: 'Stay here', tone: 'green',
+    hint: `Press Open ${list[next].name} to work on the next sheet. Stay here keeps this sheet open.` })) {
     tab.showSheet(next);
   }
 };
@@ -3834,9 +4074,9 @@ function readSheetForExcel(root, title, subtitle) {
       const row = [];
       [...tr.cells].forEach((td, i) => {
         if (td.classList.contains('rowhead') || td.classList.contains('corner')) return;
-        if (node.classList.contains('shtable') && i === 0) return;
+        if (node.classList.contains('shtable') && (i === 0 || td.classList.contains('tlcol'))) return;
         const input = td.querySelector('input');
-        const value = input ? (input.value || (td.classList.contains('layer') ? input.placeholder : '')) : td.textContent;
+        const value = input ? (input.value || (td.classList.contains('layer') || td.classList.contains('mname') ? input.placeholder : '')) : td.textContent;
         const st = view.getComputedStyle(td), ist = input && view.getComputedStyle(input);
         row.push({ v: value.trim(), cs: td.colSpan, rs: td.rowSpan,
           bg: hex(st.backgroundColor) || (ist ? hex(ist.backgroundColor) : ''), fg: hex((ist || st).color),
@@ -3856,6 +4096,7 @@ function markerData() {
   const fcs = fabricColors();
   const lay = markerLayout();
   const typed = (k) => plan()[k] || '';
+  const names = markerNames(fcs);
   const fills = {};
   for (const [k, v] of Object.entries(plan())) {
     const m = v && k.match(/^clr\|mk\|([^|]+)\|(.+)$/);
@@ -3869,7 +4110,7 @@ function markerData() {
     fabrics: fcs.map((f) => ({ key: f.d, name: f.name, type: f.type, contracts: f.contracts.join('-'),
       order: sizes.map((s) => f.order[s] || 0) })),
     markers: lay.rows.map((r) => ({
-      name: typed(`mk|${r}|name`), width: typed(`mk|${r}|width`), length: typed(`mk|${r}|length`),
+      name: typed(`mk|${r}|name`) || names[r] || '', width: typed(`mk|${r}|width`), length: typed(`mk|${r}|length`),
       layer: typed(`mk|${r}|layer`), eff: typed(`mk|${r}|eff`),
       ratio: sizes.map((s) => typed(`mk|${r}|s${s}`)), plies: fcs.map((f) => typed(`mk|${r}|pl:${f.d}`)),
       extra: Object.fromEntries(lay.cols.map((c) => [c.id, typed(`mk|${r}|${c.id}`)])),
@@ -3893,7 +4134,7 @@ async function pictureOf(url, caption) {
     return { kind: 'note', text: 'A screenshot is no longer in this browser tab.' };
   }
 }
-async function inputSheets() {
+async function inputSheets(poList = onePerPicture([...pos].sort(byContract)), bomList = boms, patList = pats) {
   const sheets = [];
   const add = async (title, items, grid = false) => {
     const blocks = [];
@@ -3901,11 +4142,64 @@ async function inputSheets() {
     // The PO screenshots go in a grid of 2 or 3 columns (the server picks by their width); the others one under the other.
     if (blocks.length) sheets.push({ title, subtitle: '', blocks: grid ? [{ kind: 'gallery', images: blocks.filter((b) => b.kind === 'image') }] : blocks });
   };
-  await add('PO', [...pos].sort(byContract), true);
-  await add('BOM', boms);
-  await add('Pattern details', pats);
+  await add('PO', poList, true);
+  await add('BOM', bomList);
+  await add('Pattern details', patList);
   return sheets;
 }
+
+const fileName = (x) => String(x).replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'sheet';
+async function saveXlsx(doc, sheets, name) {
+  const res = await fetch('/api/sheets-xlsx', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sheets }) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'The server could not make the Excel file.');
+  const url = URL.createObjectURL(await res.blob());
+  const a = doc.createElement('a');
+  a.href = url; a.download = name; doc.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+// Runs fn as if the saved job were the one on this page. fn must not wait for anything: the job of the page is
+// put back as soon as it returns, and nothing is saved meanwhile.
+function withJob(job, fn) {
+  const kept = { pos, boms, pats, patMerge, cordMerge, sheetValues, sheetCtx, restored };
+  const s = job.state, have = new Set(job.images);
+  const withPictures = (list, prefix) => (list || []).map((x) => ({ ...x, image: have.has(`${prefix}-${x.id}`) ? `/api/jobs/${job.id}/images/${prefix}-${x.id}` : '' }));
+  restored = false;
+  try {
+    pos = withPictures(s.pos, 'po');
+    boms = withPictures(s.boms, 'bom');
+    pats = withPictures(s.pats, 'pat');
+    patMerge = ['yes', 'no', 'con'].includes(s.patMerge) ? s.patMerge : '';
+    cordMerge = s.cordMerge === 'yes' || s.cordMerge === 'no' ? s.cordMerge : '';
+    sheetValues = s.sheetValues && typeof s.sheetValues === 'object' ? s.sheetValues : {};
+    sheetCtx = null;
+    return fn();
+  } finally {
+    ({ pos, boms, pats, patMerge, cordMerge, sheetValues, sheetCtx, restored } = kept);
+  }
+}
+
+// Download in the jobs table: all sheets of a job as one Excel file, the same file as "Download all sheets"
+// inside a sheet, without opening the job.
+window.downloadJob = async (id) => {
+  const build = () => ({
+    sheets: sheetList().map((sheet) => inSheet(sheet, () => (boms.length && fabricColors().length ? { title: sheet.name, marker: markerData() } : null))).filter(Boolean),
+    pictures: [onePerPicture([...pos].sort(byContract)), boms, pats] as const,
+    contracts: values('contract'),
+  });
+  let made;
+  if (String(id) === openJobId()) made = build();   // it is on this page already
+  else {
+    const res = await fetch(`/api/jobs/${id}?for=download`);
+    const job = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(job.error || `The job could not be read (${res.status}).`);
+    made = withJob(job, build);
+  }
+  if (!made.sheets.length) throw new Error('This job has no marker sheets yet.');
+  const [first, ...more] = made.contracts.sort();
+  const about = first ? `PO ${first}${more.length ? ` +${more.length}` : ''}` : `Job ${id}`;
+  await saveXlsx(document, [...made.sheets, ...await inputSheets(...made.pictures)], `${fileName(about)} - All sheets.xlsx`);
+};
 
 // Called from a sheet tab: this sheet or all of them, drawn out of sight in that tab (so its styles apply),
 // read, sent to the server and downloaded there. Returns { ok, msg }.
@@ -3932,14 +4226,8 @@ window.downloadSheets = async (tab, all) => {
       }
     } finally { box.remove(); }
     if (all) sheets.push(...await inputSheets());   // after the marker sheets
-    const res = await fetch('/api/sheets-xlsx', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sheets }) });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'The server could not make the Excel file.');
-    const safe = (x) => String(x).replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'sheet';
-    const name = all ? 'All sheets.xlsx' : `${safe(list[now].name)}.xlsx`;
-    const url = URL.createObjectURL(await res.blob());
-    const a = d.createElement('a');
-    a.href = url; a.download = name; d.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    const name = all ? 'All sheets.xlsx' : `${fileName(list[now].name)}.xlsx`;
+    await saveXlsx(d, sheets, name);
     return { ok: true, msg: name };
   } catch (error) {
     return { ok: false, msg: error.message || 'The Excel file could not be made.' };
@@ -3947,7 +4235,7 @@ window.downloadSheets = async (tab, all) => {
 };
 
 const sheetSub = (sheet, index, count, excel = false) =>
-  `Sheet ${index + 1} of ${count}${sheet.merged ? ` · ${sheet.merged} interlining rows merged` : ''}${excel && tableLength() ? ` · Cutting table ${tableLength()} m` : ''}`;
+  `Sheet ${index + 1} of ${count}${sheet.merged ? ` · ${sheet.merged} interlining rows merged` : ''}${excel && sheetTables(sheet) ? ` · Cutting table ${sheetTables(sheet)}` : ''}`;
 
 // The main page functions a sheet tab uses, run for the sheet that tab shows.
 function sheetApi(tab) {
@@ -3962,9 +4250,28 @@ function sheetApi(tab) {
   return api;
 }
 
-function openSheet(sheet, index, count) {
-  const tab = window.open('', '_blank');
+// The sheet each tab shows. Kept here, so that a reload of the tab draws the same sheet again.
+const sheetOfTab = new WeakMap<any, string>();
+
+// A new tab is a page of its own (sheet.html), which asks for its sheet once it has loaded. False: there is none.
+function openSheet(sheet) {
+  const tab = window.open('/sheet.html', '_blank');
   if (!tab) return tellBox('The new tab was blocked', 'The browser blocked the new tab. Allow pop-ups for this page and try again.', 'amber');
+  sheetOfTab.set(tab, sheet.id);
+  openTabs.add(tab);
+}
+window.fillSheetTab = (tab) => {
+  const list = sheetList(), i = list.findIndex((s) => s.id === sheetOfTab.get(tab));
+  if (i < 0) return false;
+  writeSheet(tab, list[i], i, list.length);
+  return true;
+};
+
+// The sheet's header scrolls away, so its Hint button floats at the bottom right.
+const hintFab = () => el('button', { type: 'button', className: 'hintbtn hintfab', title: 'Show me what I can use here', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg><span>Hint</span>' });
+
+// Writes the sheet into its tab.
+function writeSheet(tab, sheet, index, count) {
   const sub = sheetSub(sheet, index, count);
   const back = el('button', { type: 'button', className: 'shback', title: 'Close this sheet and go back to the steps. Everything is already saved.', innerHTML: icon('back') });
   back.append(el('span', { textContent: 'Back' }));
@@ -3986,14 +4293,17 @@ function openSheet(sheet, index, count) {
     try { return [...s.cssRules].map((r) => r.cssText).join('\n'); } catch { return ''; }
   }).join('\n');
   const styles = `<style>${css.replace(/<\/style/gi, '<\\/style')}</style>`;
-  const title = el('title', { textContent: `${sheet.name} - Marker Making` }).outerHTML;
+  const title = el('title', { textContent: `${sheet.name} - Marker Making` }).outerHTML
+    + el('link', { rel: 'icon', type: 'image/png', href: document.querySelector('link[rel="icon"]').href }).outerHTML;
   tab.currentSheet = index;
   tab.sheetId = sheet.id;
   openTabs.add(tab);
   tab.sheetMain = sheetApi(tab);   // what the sheet tab calls, each time for the sheet it shows
   tab.document.open();
-  tab.document.write(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${title}${styles}</head><body class="sheetbody">${head.outerHTML}${main.outerHTML}<script>${askBox.toString()}\n${SHEET_TAB_SCRIPT}\n(${markerGrid.toString()})();<\/script></body></html>`);
+  tab.document.write(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">${title}${styles}</head><body class="sheetbody">${head.outerHTML}${main.outerHTML}${hintFab().outerHTML}<script>${askBox.toString()}\n${SHEET_TAB_SCRIPT}\n(${markerGrid.toString()})();<\/script></body></html>`);
   tab.document.close();
+  watchGuide(tab, () => nextSheetTask(tab), () => sheetBusy(tab), () => pageHints(tab.document, 'sheet'));
+  tab.document.querySelector('.hintfab').onclick = () => showHint(tab);
   paintDone(tab, sheet);
   tab.sheetMain = sheetApi(tab);
   // The sheet tab draws itself again with this (after the rows are moved).
@@ -4007,6 +4317,7 @@ function openSheet(sheet, index, count) {
     sheet = next;
     tab.currentSheet = i;
     tab.sheetId = next.id;
+    sheetOfTab.set(tab, next.id);
     d.title = `${next.name} - Marker Making`;
     d.querySelector('header h1').textContent = next.name;
     d.querySelector('header small').textContent = sheetSub(next, i, list.length);
@@ -4149,7 +4460,6 @@ function renderKpis() {
     kpi('step4', 'green', 'Sheets', sheetList().length, 'click one to open it'),
     kpi('pieces', 'blue', 'Pieces to cut', pcs.toLocaleString(), `${plural(pos.length, 'PO')}`),
     kpi('palette', 'purple', 'Fabric-colors', mergedGroups().size || '–', 'shell fabric-colors'),
-    kpi('ruler', tableLength() ? 'amber' : 'warn', 'Cutting table', tableLength() ? `${tableLength()} m` : 'Not set', tableLength() ? 'set in the marker plan' : 'type it in the marker plan'),
   ] : []));
 }
 // The kind of fabric a sheet is for, from its name: its icon color and label on the step 4 cards.
@@ -4162,12 +4472,35 @@ function sheetKind(name) {
 }
 
 // ---- steps: one step on screen at a time, in the order of the work ----
+// How checking works is set on the Settings page, for everyone.
+async function loadChecks() {
+  try {
+    const res = await fetch('/api/check-settings');
+    if (!res.ok) return;
+    checks = await res.json();
+  } catch { return; }   // what was loaded before stays
+  renderSteps();
+}
+window.addEventListener('checks-changed', loadChecks);
+
+// With a step's checking off, it passes as soon as it has what it needs. Turned on again, what passed
+// that way has to be approved by a person.
+function passUnchecked() {
+  if (!checks) return;
+  const before = [bomApproval, patApproval];
+  if (checks.bomCheck === 'on') { if (bomApproval?.skipped) bomApproval = null; }
+  else if (!isBomApproved() && isApproved() && boms.length && !bomMissing().length) bomApproval = { at: stamp(), sig: bomSig(), skipped: true };
+  if (checks.patCheck === 'on') { if (patApproval?.skipped) patApproval = null; }
+  else if (!isPatApproved() && isApproved() && isBomApproved() && pats.length && patAnswered()) patApproval = { at: stamp(), sig: patSig(), skipped: true };
+  if (before[0] !== bomApproval || before[1] !== patApproval) queueMicrotask(saveState);
+}
+
 // A step opens when the one before it is done: approve the POs → BOMs → pattern details
 // (and the interlining answer) → table length and the sheets. Going back is always possible.
 let step = Number(sessionStorage.getItem('poStep')) || 1;
 function stepStates() {
   const approved = isApproved();
-  // "read" = the step has what it needs; "done" = a person has also checked and approved it.
+  // "read" = the step has what it needs; "done" = it is also approved (by a person, unless that checking is off).
   const bomRead = approved && boms.length > 0 && !bomMissing().length;
   const bomDone = bomRead && isBomApproved();
   const patRead = bomDone && pats.length > 0 && patAnswered();
@@ -4179,6 +4512,8 @@ function renderSteps() {
   if (!restored) return;
   if (bomApproval && !isBomApproved()) { bomApproval = null; bomNote = 'Approval was withdrawn because the BOMs changed. Approve them again.'; }
   if (patApproval && !isPatApproved()) { patApproval = null; patNote = 'Approval was withdrawn because the pattern details changed. Approve them again.'; }
+  passUnchecked();
+  const bomOff = checks?.bomCheck === 'off', patOff = checks?.patCheck === 'off';
   const st = stepStates();
   if (!st[step] || !st[step].open) step = [4, 3, 2, 1].find((n) => st[n].open);
   if (compareOpen()) { if (step === 4) drawCompare(); else showCompare(false); }   // the split view is for the marker sheets only
@@ -4186,22 +4521,22 @@ function renderSteps() {
   const pcs = pos.reduce((n, p) => n + rowTotal(p), 0);
   const sheets = st[3].read ? sheetList().length : 0;
   const summary = {
-    1: isApproved() ? `${plural(pos.length, 'PO')} · ${pcs.toLocaleString()} pcs · approved`
-      : pos.length ? `${plural(pos.length, 'PO')} · not approved yet` : 'Upload PO screenshots',
-    2: !st[2].open ? 'After the PO table is approved'
-      : st[2].done ? `${plural(boms.length, 'BOM')} · ${plural(mergedGroups().size, 'shell fabric-color')} · approved`
+    1: isApproved() ? `${plural(pos.length, 'PO')} · ${pcs.toLocaleString()} pcs · checked`
+      : pos.length ? `${plural(pos.length, 'PO')} · not checked yet` : 'Upload PO screenshots',
+    2: !st[2].open ? 'After the PO table is checked'
+      : st[2].done ? `${plural(boms.length, 'BOM')} · ${plural(mergedGroups().size, 'shell fabric-color')} · ${bomOff ? 'checking off' : 'approved'}`
       : st[2].read ? `${plural(boms.length, 'BOM')} · not approved yet`
       : boms.length ? 'A PO color is in no BOM' : 'Upload BOM screenshots',
-    3: !st[3].open ? 'After the BOMs are approved'
-      : st[3].done ? `${plural(sheets, 'sheet')} needed · approved` : st[3].read ? `${plural(sheets, 'sheet')} needed · not approved yet`
+    3: !st[3].open ? (bomOff ? 'After the BOMs are uploaded' : 'After the BOMs are approved')
+      : st[3].done ? `${plural(sheets, 'sheet')} needed · ${patOff ? 'checking off' : 'approved'}` : st[3].read ? `${plural(sheets, 'sheet')} needed · not approved yet`
       : st[3].ask ? 'Answer the questions' : 'Upload pattern details',
-    4: !st[4].open ? 'After the pattern details are approved'
+    4: !st[4].open ? (patOff ? 'After the pattern details are uploaded' : 'After the pattern details are approved')
       : `${plural(sheets, 'sheet')} ready to open${coverage().length ? ' · check the warning' : ''}`,
   };
   const notes = {
-    2: st[2].done ? 'Approved. Next: the pattern details.' : st[2].read ? (bomNote || 'Check the BOMs against the originals, then approve them to go on.') : boms.length ? 'Upload the BOM that has the missing color to go on.' : 'Upload the BOM screenshots to go on.',
-    3: st[3].done ? `Approved: ${plural(sheets, 'sheet')} needed. Next: the marker sheets.` : st[3].read ? (patNote || 'Check the pattern details against the originals, then approve them to go on.') : st[3].ask ? 'Answer the questions to go on.' : 'Upload the pattern details screenshots to go on.',
-    4: 'Click a sheet to open it in a new tab. The cutting table length is typed in the marker plan.',
+    2: st[2].done ? (bomOff ? 'BOM checking is off. Next: the pattern details.' : 'Approved. Next: the pattern details.') : st[2].read ? (bomNote || 'Check the BOMs against the originals, then approve them to go on.') : boms.length ? 'Upload the BOM that has the missing color to go on.' : 'Upload the BOM screenshots to go on.',
+    3: st[3].done ? `${patOff ? 'Checking is off' : 'Approved'}: ${plural(sheets, 'sheet')} needed. Next: the marker sheets.` : st[3].read ? (patNote || 'Check the pattern details against the originals, then approve them to go on.') : st[3].ask ? 'Answer the questions to go on.' : 'Upload the pattern details screenshots to go on.',
+    4: 'Click a sheet to open it in a new tab. Type the table length of each fabric there.',
   };
   for (const n of [1, 2, 3, 4]) {
     const b = $(`stepbtn${n}`);
@@ -4218,9 +4553,9 @@ function renderSteps() {
     const next = $(`next${n}`);
     if (next) { next.disabled = !st[n].done; next.title = st[n].done ? '' : 'Finish this step first'; }
   }
-  $('approveBom').hidden = st[2].done; $('revokeBom').hidden = !st[2].done;
+  $('approveBom').hidden = st[2].done || bomOff; $('revokeBom').hidden = !st[2].done || bomOff;
   $('approveBom').disabled = !st[2].read; $('approveBom').title = st[2].read ? '' : 'Upload the BOMs that cover every PO color first';
-  $('approvePat').hidden = st[3].done; $('revokePat').hidden = !st[3].done;
+  $('approvePat').hidden = st[3].done || patOff; $('revokePat').hidden = !st[3].done || patOff;
   $('approvePat').disabled = !st[3].read; $('approvePat').title = st[3].read ? '' : 'Upload the pattern details and answer the questions first';
   renderKpis();
   const doneCount = [1, 2, 3, 4].filter((n) => st[n].done).length;
@@ -4236,6 +4571,90 @@ $('revokeBom').onclick = () => { bomApproval = null; bomNote = 'Approval withdra
 $('approvePat').onclick = () => { if (!stepStates()[3].read) return; patApproval = { at: stamp(), sig: patSig() }; patNote = ''; renderSteps(); saveState(); };
 $('revokePat').onclick = () => { patApproval = null; patNote = 'Approval withdrawn.'; renderSteps(); saveState(); };
 
+// ---- the Hint button: the next thing to do on the screen that is open (see guide.ts) ----
+const showing = (node) => Boolean(node) && [node].flat().some((n) => n.getClientRects().length);
+const task = (id, target, title, text) => (showing(target) ? { id, target, title, text } : null);
+let sheetWaysShown = '';   // the job whose Auto suggestion / Manual switch has been pointed out
+function nextTask() {
+  const page = location.hash.replace(/^#\/?/, '');
+  if (page === 'dashboard') {
+    return task('dashboard', document.querySelector('.navlink[data-page="create"]:not([hidden])'), 'Start here', 'Open Create job to make a new marker job, or to go on with one.');
+  }
+  if (page !== 'create' || !restored) return null;
+  if (!$('chooser').hidden) {
+    return task('choose', [$('singleBtn'), $('multiBtn')], 'Start a job', 'Choose Single PO or Multiple POs. To go on with an old job, press Edit under Your jobs.');
+  }
+  const st = stepStates();
+  if (step === 1) {
+    if (!pos.length) return task('po-upload', $('drop'), 'Add your PO screenshots', 'Click here to choose them, drag them in, or press Ctrl+V to paste.');
+    if (!st[1].done) return task('po-check', $('checkPos'), 'Check the table', 'Press here and compare each PO with its screenshot.');
+    return task('po-next', $('next1'), 'Go to the BOM', 'The PO table is checked. Press Next step.');
+  }
+  if (step === 2) {
+    if (!boms.length) return task('bom-upload', $('bomDrop'), 'Add the BOM screenshots', 'Click here to choose them, drag them in, or press Ctrl+V to paste.');
+    const missing = [...new Set(bomMissing().map((p) => p.color || '(no color)'))];
+    if (missing.length) return task('bom-missing', $('bomDrop'), 'One more BOM is needed', `No BOM shows the color ${missing.join(', ')}. Add the BOM that has it.`);
+    if (!st[2].done) return task('bom-approve', $('approveBom'), 'Check the BOMs', 'Compare them with your screenshots. When they are right, press Approve BOMs.');
+    return task('bom-next', $('next2'), 'Go to the pattern details', 'The BOMs are ready. Press Next step.');
+  }
+  if (step === 3) {
+    if (!pats.length) return task('pat-upload', $('patDrop'), 'Add the pattern details', 'Click here to choose the screenshot, or drag it in.');
+    if (!patAnswered()) {
+      return task('pat-ask', !liningAnswer() && showing($('patAsk')) ? $('patAsk') : $('cordAsk'), 'Answer this question', 'Choose one. It decides how many sheets are made.');
+    }
+    if (!st[3].done) return task('pat-approve', $('approvePat'), 'Check the pattern details', 'Look at the list of sheets needed. When it is right, press Approve pattern details.');
+    return task('pat-next', $('next3'), 'Go to the marker sheets', 'Press Next step.');
+  }
+  const tabs = $('patTabs');
+  // Before any sheet is worked on: the two ways of making them.
+  const job = String(openJobId() || '-');
+  if (sheetWaysShown !== job && !sheetList().some((s) => sheetIsDone(s) || inSheet(s, markersMade))) {
+    const ways = task('sheet-ways', tabs.querySelector('.modeswitch'), 'Choose who makes the sheets',
+      'Auto suggestion: the app makes them from the pattern and the BOM. Manual: you make them yourself. Start with Auto suggestion.');
+    if (ways) return { ...ways, seen: () => { sheetWaysShown = job; } };
+  }
+  if (!sheetList().length) {
+    return task('sheet-new', tabs.querySelector('.manform') || tabs.querySelector('.fabtop .btn'), 'Make a sheet', 'Choose its fabrics and colors, then add it.');
+  }
+  const code = [...tabs.querySelectorAll('.fabboxes input')].find((input) => !input.value.trim());
+  if (code) return task('sheet-code', code, 'Type the fabric code', 'The BOM did not give this fabric. Type its code and press Enter.');
+  const cards = [...tabs.querySelectorAll('.sheetcard')];
+  const open = cards.findIndex((card) => !card.classList.contains('done'));
+  if (open >= 0) return task(`sheet-open-${open}`, cards[open], 'Open this sheet', 'It opens in a new tab. Make the marker plan there, then press Done.');
+  return task('sheet-finish', cards[0], 'All sheets are done', 'Open any sheet and press Finish job.');
+}
+// Reading screenshots: nothing to do but wait.
+const reading = () => [...jobs, ...bomJobs, ...patJobs].some((job) => job.status !== 'failed');
+// Everything on the page that is open (the lists are in hints.ts).
+function pageSpots() {
+  const page = location.hash.replace(/^#\/?/, '') || 'create';
+  if (page !== 'create') return pageHints(document, page);
+  if (!restored) return null;
+  return pageHints(document, $('chooser').hidden ? `step${step}` : 'chooser');
+}
+watchGuide(window, nextTask, reading, pageSpots);
+
+// The same on a marker sheet tab.
+function nextSheetTask(tab) {
+  const list = sheetList(), sheet = list.find((s) => s.id === tab.sheetId);
+  if (!sheet) return null;
+  const d = tab.document, on = (name, target, title, text) => (target && target.getClientRects().length ? { id: `${sheet.id} ${name}`, target, title, text } : null);
+  const empty = [...d.querySelectorAll('.tlin')].find((input) => !input.value.trim());
+  if (empty) return on('length', empty, 'Type the table length', 'Type the table length of this fabric in metres, for example 8.');
+  if (!inSheet(sheet, markersMade)) {
+    const both = d.querySelector('[data-act="autoplan"]')?.parentElement;   // the Auto plan / Manual switch
+    return on('plan', both, 'Make the marker plan', 'Auto plan: the app fills it in for you. Manual: you type the ratios and TOTL PLIS in the table yourself.');
+  }
+  const wrong = d.querySelector('table.markertable .left, table.markertable td.over');
+  if (wrong) return on('left', wrong.closest('tr'), 'The plan is not complete', 'Orange is still left to cut, red is too many. Change the plan until they are all 0.');
+  if (!sheetIsDone(sheet)) return on('done', d.querySelector('.donebar .donebtn[data-done="sheet"]'), 'Press Done', 'When the plan of this sheet is finished, press Done.');
+  const other = d.querySelector('.sheetnav .stab:not(.done)');
+  if (other) return on('other', other, 'Open the next sheet', 'This sheet is done. Press here to work on the next one.');
+  return on('finish', d.querySelector('.donebar .donebtn[data-done="finish"]'), 'Finish the job', 'All sheets are done. Press Finish job.');
+}
+// Auto plan is running, or its timeline is being played.
+const sheetBusy = (tab) => Boolean(tab.planBusy?.()) || Boolean(tab.document.querySelector('.mtimeline [data-tl="play"]')?.textContent.startsWith('⏸'));
+
 // The logo and "Marker Making": home, the first step (the page itself, so no reload).
 document.querySelectorAll('.homelink').forEach((a) => a.addEventListener('click', (e) => {
   if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;   // a new tab: let the browser open it
@@ -4246,6 +4665,8 @@ window.goStep = goStep;   // Home on a sheet tab calls this
 function goStep(n) {
   const st = stepStates();
   if (!st[n] || !st[n].open) return;
+  if (n === 4) loadLengths();   // another user may have typed some since this page was opened
+  loadChecks();                  // or an administrator changed how checking works
   step = n;
   renderSteps();
   window.scrollTo({ top: 0 });

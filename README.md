@@ -41,7 +41,7 @@ APP_PASSWORD=choose-an-admin-password
 SECRET_KEY=any-long-random-text
 
 # Only needed when running without Docker
-DATABASE_URL=postgresql://markerplan:choose-a-database-password@127.0.0.1:5432/markerplan
+DATABASE_URL=postgresql://markerplan:choose-a-database-password@127.0.0.1:5433/markerplan
 ```
 
 `APP_USER` and `APP_PASSWORD` are the first admin account, made on the first start. There is no default password: without `APP_PASSWORD` no admin is made. After that, change passwords on the User management page.
@@ -54,7 +54,7 @@ Open Docker Desktop, then:
 docker compose up --build -d
 ```
 
-Open http://localhost:8080
+Open http://localhost:5173
 
 To stop:
 

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marker Making</title>
+<link rel="icon" type="image/png" href="/src/assets/logo.png">
+</head>
+<body>
+<p id="note">Opening the sheet…</p>
+<!-- A sheet tab opens here, and the main page writes the sheet into it (see openSheet in src/main.ts).
+     It has to be a real page: the browser shows no tab icon for an empty one. -->
+<script>
+  addEventListener('load', () => {
+    const main = window.opener;
+    if (!(main && !main.closed && main.fillSheetTab && main.fillSheetTab(window))) {
+      document.getElementById('note').textContent = 'Open this sheet again from the Marker sheets page.';
+    }
+  });
+</script>
+</body>
+</html>

@@ -75,9 +75,9 @@ def summary(period):
     with connect() as conn:
         rows = conn.execute(f"""
             SELECT username, max(name) AS name,
-                   count(DISTINCT read_id) AS screenshots,
+                   count(DISTINCT read_id) FILTER (WHERE kind <> 'PO check') AS screenshots,
                    coalesce(sum(cost), 0)::float AS total,
-                   coalesce(sum(cost) FILTER (WHERE kind = 'PO'), 0)::float AS po,
+                   coalesce(sum(cost) FILTER (WHERE kind IN ('PO', 'PO check')), 0)::float AS po,
                    coalesce(sum(cost) FILTER (WHERE kind = 'BOM'), 0)::float AS bom,
                    coalesce(sum(cost) FILTER (WHERE kind = 'Pattern details'), 0)::float AS pattern,
                    count(DISTINCT read_id) FILTER (WHERE kind = 'PO') AS po_n,

@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Marker Making - PO Summary</title>
+<link rel="icon" type="image/png" href="/src/assets/logo.png">
 <link rel="stylesheet" href="/src/main.css">
 </head>
 <body class="app">
 <aside class="side">
   <a class="sidebrand" href="#/dashboard" title="Dashboard">
+    <img class="sidelogo" src="/src/assets/logo.png" alt="" width="46" height="46">
     <div><div class="gustonmark">Guston<small>Ltd</small></div><small>MarkerPlan</small></div>
   </a>
   <div class="sidelabel">Workspace</div>
@@ -27,12 +29,14 @@
     <a class="navlink" data-page="settings" href="#/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></a>
   </nav>
   <div class="sidefoot"></div>
+  <p class="sidepowered">Powered by <b>Concord IT</b></p>
 </aside>
 
 <div class="appmain">
 <header class="topbar">
   <div class="crumbs"><span>MarkerPlan</span><span class="crumbsep" aria-hidden="true">/</span><b id="crumbPage">Dashboard</b></div>
   <div class="spacer"></div>
+  <button type="button" id="hintBtn" class="hintbtn" title="Show me what I can use on this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg><span>Hint</span></button>
   <div class="topuser"><span class="avatar" id="avatar">AD</span><span id="whoami">Admin</span></div>
 </header>
 
@@ -120,13 +124,13 @@
       <div class="dhead"><div><h3>How it works</h3><p>The same four steps for both job types.</p></div></div>
       <ol class="howsteps">
         <li><span class="howico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><b>1</b></span>
-          <h4>POs</h4><p>The contract, color and quantity of each size are read for you. Check them and approve.</p><span class="howneed"><em>You need</em>PO screenshots</span></li>
+          <h4>POs</h4><p>The contract, color and quantity of each size are read for you. Check them PO by PO.</p><span class="howneed"><em>You need</em>PO screenshots</span></li>
         <li><span class="howico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 10v10"/></svg><b>2</b></span>
           <h4>BOM</h4><p>The fabric-colors are read and matched to the PO colors. Check them and approve.</p><span class="howneed"><em>You need</em>BOM screenshots</span></li>
         <li><span class="howico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/></svg><b>3</b></span>
           <h4>Pattern details</h4><p>The app finds how many marker sheets the job needs. Answer its questions and approve.</p><span class="howneed"><em>You need</em>Pattern details screenshot</span></li>
         <li><span class="howico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><b>4</b></span>
-          <h4>Marker sheets</h4><p>Open each sheet, plan the markers by hand or with Auto plan, and download the Excel file.</p><span class="howneed"><em>You need</em>Cutting table length</span></li>
+          <h4>Marker sheets</h4><p>Open each sheet, plan the markers by hand or with Auto plan, and download the Excel file.</p><span class="howneed"><em>You need</em>Table length of each fabric</span></li>
       </ol>
     </section>
   </div>
@@ -190,9 +194,8 @@
       </div>
     <div class="stepbar" id="bar1">
     <div class="foot">
-      <p id="footnote">Check every row against its screenshot, then approve the table. Download unlocks after approval. To fix a value, press Edit table.</p>
-      <button id="revoke" class="btn" hidden>Withdraw approval</button>
-      <button id="approve" class="btn primary">Approve table</button>
+      <p id="footnote">Press Check table and go through every PO against its screenshot. Next step and Download unlock when the table is checked.</p>
+      <button type="button" id="checkPos" class="btn primary">Check table</button>
       <button id="preview" class="btn">View Excel</button>
       <button id="export" class="btn">Download Excel</button>
     </div>
@@ -212,7 +215,7 @@
       <span class="hint">Reference for the approved POs. Read by AI, so check it against the original.</span>
     </div>
     <div id="bomDrop" class="bomdrop" tabindex="0" role="button" aria-label="Upload BOM screenshots">
-      <strong>Drop BOM screenshots here</strong> or click to choose. One or more, PNG or JPG.
+      <strong>Drop BOM screenshots here</strong> or click to choose, or paste with Ctrl+V. One or more, PNG or JPG.
     </div>
     <input id="bomFile" type="file" accept="image/png,image/jpeg,image/bmp" multiple hidden>
     <div id="bomJobs" class="jobs"></div>
@@ -415,35 +418,40 @@
       </ol>
       <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/create-job.jpg" alt="Create job: choose Single PO or Multiple POs" loading="lazy" width="1440" height="900"></button><figcaption>Create job: choose Single PO or Multiple POs</figcaption></figure>
       <p class="gtip">Each press starts a new, empty job. To continue an old job, use <b>Edit</b> under Your jobs instead.</p>
+      <p class="gtip">Stuck? Press <b>Hint</b> at the top right (on a marker sheet it is at the bottom right). The page is blurred and the first thing you can use lights up with a short note. Press <b>Next</b> to see the second, and so on. The one to do now is marked <b>Start here</b>.</p>
       </div></section>
-    <section class="dcard gsec" id="guide-po"><div class="dhead"><div><h3><span class="guiden">4</span>Step 1: POs</h3><p>Upload, check, approve.</p></div></div>
+    <section class="dcard gsec" id="guide-po"><div class="dhead"><div><h3><span class="guiden">4</span>Step 1: POs</h3><p>Upload, then check.</p></div></div>
       <div class="gbody">
       <h4>A. Upload the PO screenshots</h4>
       <ol>
         <li>Drag the PO screenshots onto the upload box, or click the box to choose them, or copy a screenshot and press <b>Ctrl+V</b>.</li>
         <li>Wait while the app reads them.</li>
       </ol>
+      <p class="gtip"><b>POs already in Excel?</b> You do not need one screenshot per PO. In a <b>Multiple POs</b> job, drag over the cells around the PO pictures in Excel, press <b>Ctrl+C</b>, then press <b>Ctrl+V</b> in MarkerPlan. The app cuts the picture into one screenshot per PO, and each gets its own row. Check that none is missing.</p>
       <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/po-empty.jpg" alt="A new job, waiting for the PO screenshot" loading="lazy" width="1440" height="900"></button><figcaption>A new job, waiting for the PO screenshot</figcaption></figure>
       <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/po-upload.jpg" alt="After uploading: one small picture per PO, and the totals" loading="lazy" width="1440" height="900"></button><figcaption>After uploading: one small picture per PO, and the totals</figcaption></figure>
-      <h4>B. Check the table and approve</h4>
+      <h4>B. Check the table</h4>
       <ol>
         <li>Look at <b>Quantities by size</b>. There is one row per PO and one column per size.</li>
         <li>Compare every number with the screenshot. <b>View screenshots</b> shows the originals.</li>
-        <li>If a number is wrong, press <b>Edit table</b>, click the cell and type the right number.</li>
+        <li>Press <b>Check table</b> at the bottom. A large window opens with one PO, its screenshot beside its numbers, listed top to bottom like on the PO. Press <b>Enter</b> when it is correct to open the next one. The numbers are locked: to fix one, press <b>Edit</b> (or F2) first. POs with a warning come first.</li>
+        <li>Many POs? An administrator can set <b>PO check</b> to <b>Auto</b> (Settings, tab <b>Checking</b>). POs where both readings match the PO total, with no warning, are then ticked by themselves. It stops on the ones that need you, and at the end you press <b>Confirm table</b>.</li>
+        <li>That screen also has a <b>second check</b>: another AI (Gemini) reads the same picture again and compares line by line. A green ✓ means both read the same. A <b>red line</b> shows what Gemini read: look at the picture to see which is right, and click Gemini's value if it is (after pressing Edit). While it checks, a line moves over the picture, and then the two are compared line by line in front of you, with a box on the picture around each value: green when the same, red when not. Click a line to see where it is on the picture (a box can be a little off).</li>
+        <li>If a number is wrong in the table, press <b>Edit table</b>, click the cell and type the right number.</li>
         <li>Check the <b>Total</b> at the bottom right against your POs.</li>
-        <li>Press <b>Approve table</b>, then <b>Next step</b>.</li>
+        <li>After the last PO the table is <b>checked</b>. If warnings are left, read them and press <b>Accept warnings and finish</b> only if the numbers are right. Then press <b>Next step</b>.</li>
       </ol>
-      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/po-table.jpg" alt="Quantities by size, checked and approved" loading="lazy" width="1440" height="900"></button><figcaption>Quantities by size, checked and approved</figcaption></figure>
-      <p class="gtip">If you change anything after approving, the approval is withdrawn and you approve again.</p>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/po-table.jpg" alt="Quantities by size, checked and approved" loading="lazy" width="1440" height="900"></button><figcaption>Quantities by size, checked</figcaption></figure>
+      <p class="gtip"><b>Next step</b> stays gray until every PO is checked. If you change the table afterwards, check the changed POs again.</p>
       </div></section>
     <section class="dcard gsec" id="guide-bom"><div class="dhead"><div><h3><span class="guiden">5</span>Step 2: BOM</h3><p>The fabrics and their colors.</p></div></div>
       <div class="gbody">
       <ol>
-        <li>Drag the BOM screenshots onto the upload box. You can add several.</li>
+        <li>Drag the BOM screenshots onto the upload box, or press <b>Ctrl+V</b>. You can add several. If you copy several BOMs together from Excel, the app cuts them into one screenshot each. Leave a little white space between them.</li>
         <li>Each BOM shows as a card. <b>Original</b> is your screenshot, <b>Details</b> is what the app read.</li>
         <li>Compare the two. The BOM is read by AI, so it can make mistakes. Press <b>Edit</b> to fix a value.</li>
         <li>Check that every color in your POs is found in a BOM.</li>
-        <li>Press <b>Approve BOMs</b>, then <b>Next step</b>.</li>
+        <li>Press <b>Approve BOMs</b>, then <b>Next step</b>. (If an administrator turned BOM checking off, there is no Approve button: just press <b>Next step</b>.)</li>
       </ol>
       <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/bom.jpg" alt="Step 2: three BOMs uploaded and approved" loading="lazy" width="1440" height="900"></button><figcaption>Step 2: three BOMs uploaded and approved</figcaption></figure>
       </div></section>
@@ -451,7 +459,7 @@
       <div class="gbody">
       <h4>A. Upload and check</h4>
       <ol>
-        <li>Drag the pattern details screenshot onto the upload box.</li>
+        <li>Drag the pattern details screenshot onto the upload box, or press <b>Ctrl+V</b>.</li>
         <li>Compare <b>Original</b> with <b>Details</b>, and press <b>Edit</b> if something was read wrong.</li>
       </ol>
       <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/pattern.jpg" alt="Step 3: the pattern details screenshot, uploaded" loading="lazy" width="1440" height="900"></button><figcaption>Step 3: the pattern details screenshot, uploaded</figcaption></figure>
@@ -460,7 +468,7 @@
         <li>If the job has interlining, choose: one INTER sheet, separate sheets, or merged with the CON sheets.</li>
         <li>If the job has Cordura, choose: with the CON sheets, or on its own sheet.</li>
         <li>Every answer shows the sheets it makes, so you can compare before you choose.</li>
-        <li>Check the list of <b>sheets needed</b>, press <b>Approve pattern details</b>, then <b>Next step</b>.</li>
+        <li>Check the list of <b>sheets needed</b>, press <b>Approve pattern details</b>, then <b>Next step</b>. (With pattern details checking off, there is no Approve button.)</li>
       </ol>
       <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/pattern-sheets.jpg" alt="The questions, and the 5 sheets this job needs" loading="lazy" width="1440" height="900"></button><figcaption>The questions, and the 5 sheets this job needs</figcaption></figure>
       <p class="gtip">If you are not sure how a fabric should be combined, ask your marker maker before you approve.</p>
@@ -489,17 +497,18 @@
       <ol>
         <li>Click a sheet. It opens in a new browser tab.</li>
         <li>At the top you see the fabrics, the pieces to cut and the sizes. The tabs below the title move between the sheets.</li>
-        <li>Type the <b>Cutting table length</b> in metres. It decides how many pieces fit in one marker.</li>
+        <li>In the fabrics table, type the <b>Table length</b> in metres for <b>each fabric</b>. It decides how many pieces fit in one marker. The marker plan opens when every fabric has one. The <b>arrow keys</b> and <b>Enter</b> move from box to box. The app <b>remembers</b> it: next time the same fabric and color comes, the box is filled in and shown in <b>green</b>. Check it, and type another if it is different. An administrator can see, correct and delete the remembered lengths under <b>Settings &rarr; Table lengths</b>.</li>
       </ol>
-      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/marker-plan.jpg" alt="A marker sheet: fabrics on top, cutting table length below" loading="lazy" width="1440" height="900"></button><figcaption>A marker sheet: fabrics on top, cutting table length below</figcaption></figure>
+      <p class="gtip"><b>Marker names are filled in for you</b> from the pattern details, for example <b>1541-1648-CON3-9904-M01</b>: style, fabric article, fabric and its number, color, marker number. SHELL markers have no color. To change a name, click in the box and edit any letter or number, or type your own. Clear the box to get the generated name back.</p>
+      <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/marker-plan.jpg" alt="A marker sheet: fabrics on top, marker plan below" loading="lazy" width="1440" height="900"></button><figcaption>A marker sheet: fabrics on top, marker plan below</figcaption></figure>
       <h4>B. Plan the markers</h4>
       <ol>
-        <li>Press <b>Auto plan</b> and the app fills in the markers, or press <b>Manual</b> and type them yourself.</li>
+        <li>Press <b>Auto plan</b> and the app fills in the markers, the one that cuts the most pieces first, or press <b>Manual</b> and type them yourself.</li>
         <li>Each row is one marker. The numbers under the sizes are how many of that size are in the marker, and <b>PCS</b> is the total.</li>
         <li>You can change any cell by hand, add or delete rows and columns, and color cells. <b>Undo</b> takes a change back.</li>
         <li>Type the marker name, width, length and efficiency when you have them.</li>
         <li>Read any warning, and check that the order quantity is covered.</li>
-        <li>Press <b>Done</b> at the top, then open the next sheet.</li>
+        <li>Press <b>Done</b> at the top, then open the next sheet. If a marker is longer than the table, the app tells you first.</li>
       </ol>
       <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/marker-table.jpg" alt="The marker table: one row per marker, one column per size" loading="lazy" width="1440" height="900"></button><figcaption>The marker table: one row per marker, one column per size</figcaption></figure>
       </div></section>
@@ -524,6 +533,7 @@
       </ol>
       <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/your-jobs.jpg" alt="Your jobs, with Edit, Not done and Delete" loading="lazy" width="1440" height="900"></button><figcaption>Your jobs, with Edit, Not done and Delete</figcaption></figure>
       <p class="gtip">A marker creator sees their own jobs. An administrator also has an <b>All jobs</b> tab.</p>
+        <p class="gtip">Press <b>Download</b> on a job to get all its sheets as one Excel file, without opening it. The button is grey until the job has marker sheets.</p>
       </div></section>
     <section class="dcard gsec" id="guide-dashboard"><div class="dhead"><div><h3><span class="guiden">11</span>Dashboard</h3><p>How marker making is going.</p></div></div>
       <div class="gbody">
@@ -543,7 +553,7 @@
         <tbody>
           <tr><td>A number was read wrong</td><td>Press <b>Edit table</b> or <b>Edit</b> in that step, fix it, and approve again.</td></tr>
           <tr><td>It reads badly</td><td>Take the screenshot again, zoomed in, with the whole table visible and nothing on top of it.</td></tr>
-          <tr><td><b>Next step</b> is gray</td><td>Approve the step you are on first.</td></tr>
+          <tr><td><b>Next step</b> is gray</td><td>In step 1, finish <b>Check table</b>. In the other steps, approve the step you are on.</td></tr>
           <tr><td>A color is missing from the sheets</td><td>Check that its BOM is uploaded in step 2, or add the color with <b>+ Add color</b> in step 4.</td></tr>
           <tr><td>Too many or too few sheets</td><td>Change the answers in step 3, or choose <b>Manual</b> in step 4.</td></tr>
           <tr><td>A sheet does not open</td><td>Your browser blocked the new tab. Allow pop-ups for this page and click the sheet again.</td></tr>
@@ -577,7 +587,7 @@
           <tr><td><b>Approvals</b></td><td>A step was approved or its approval was withdrawn, or a sheet was marked done</td></tr>
           <tr><td><b>Downloads</b></td><td>An Excel file was downloaded</td></tr>
           <tr><td><b>Users</b></td><td>A user was added, changed or deleted</td></tr>
-          <tr><td><b>Settings</b></td><td>A country or factory was added, changed or deleted</td></tr>
+          <tr><td><b>Settings</b></td><td>A country, factory or saved table length was added, changed or deleted, or a checking setting was changed</td></tr>
         </tbody></table></div>
       <h4>How to find something</h4>
       <ol>
@@ -595,11 +605,32 @@
 
 <div class="page" id="page-settings" hidden>
   <section class="pagehead"><div><div class="eyebrow">Administration</div><h1>Settings</h1>
-    <p>Manage the countries and factories that users can belong to.</p></div>
+    <p>Manage the countries and factories that users can belong to, the table lengths the app remembers, and how checking works.</p></div>
     <button type="button" class="btn primary" id="addCountry">+ Add country</button></section>
-  <section class="dcard"><div class="dhead"><div><h3>Countries and factories</h3><p id="masterCount">Loading&hellip;</p></div></div>
+  <div class="jobtabs" id="settingsTabs" role="group" aria-label="Settings">
+    <button type="button" class="on" data-tab="masters" aria-pressed="true">Countries and factories</button>
+    <button type="button" data-tab="lengths" aria-pressed="false">Table lengths</button>
+    <button type="button" data-tab="checking" aria-pressed="false">Checking</button></div>
+  <section class="dcard" data-panel="masters"><div class="dhead"><div><h3>Countries and factories</h3><p id="masterCount">Loading&hellip;</p></div></div>
     <div class="usererr" id="masterError" role="alert"></div>
     <div id="masterList"></div></section>
+  <section class="dcard" data-panel="lengths" hidden><div class="dhead"><div><h3>Table lengths</h3><p id="lengthCount">Loading&hellip;</p></div>
+    <input type="search" id="lengthSearch" class="lsearch" placeholder="Search fabric - color" aria-label="Search fabric and color" autocomplete="off"></div>
+    <div class="usererr" id="lengthError" role="alert"></div>
+    <div id="lengthList"></div></section>
+  <section class="dcard" data-panel="checking" hidden><div class="dhead"><div><h3>Checking</h3><p>These apply to everyone.</p></div></div>
+    <div class="usererr" id="checkSetError" role="alert"></div>
+    <div id="checkSettings">
+      <div class="chkrow" data-name="poCheck">
+        <div><h4>PO check</h4><p><b>Manual</b>: the person confirms every PO. <b>Auto</b>: POs where both readings match the PO total are ticked by themselves; at the end the person confirms the table once.</p></div>
+        <div class="chkpick" role="group" aria-label="PO check"><button type="button" data-value="manual">Manual</button><button type="button" data-value="auto">Auto</button></div></div>
+      <div class="chkrow" data-name="bomCheck">
+        <div><h4>BOM checking</h4><p><b>On</b>: a person compares the BOMs and presses Approve. <b>Off</b>: the job goes on as soon as every PO color is found in a BOM.</p></div>
+        <div class="chkpick" role="group" aria-label="BOM checking"><button type="button" data-value="on">On</button><button type="button" data-value="off">Off</button></div></div>
+      <div class="chkrow" data-name="patCheck">
+        <div><h4>Pattern details checking</h4><p><b>On</b>: a person compares the pattern details and presses Approve. <b>Off</b>: the job goes on as soon as they are read and the questions are answered.</p></div>
+        <div class="chkpick" role="group" aria-label="Pattern details checking"><button type="button" data-value="on">On</button><button type="button" data-value="off">Off</button></div></div>
+    </div></section>
 </div>
 
 <dialog id="masterDlg" class="udlg" aria-labelledby="masterTitle">
@@ -613,6 +644,7 @@
 </div>
 
 <dialog id="viewer"><div id="viewerBody"></div><button class="btn">Close</button></dialog>
+<dialog id="checkDlg" class="pocheck" aria-label="Check the POs one by one"></dialog>
 <aside id="cmpPane" class="cmppane" aria-label="POs and BOMs" inert></aside>
 
 <dialog id="excelDlg" class="wide" aria-label="Excel preview">

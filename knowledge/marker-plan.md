@@ -42,10 +42,23 @@ Example from the Excel: marker 355346-1 has ratio 48:2, 50:2, 52:1, 54:2, 56:1 (
 | Maker fabric, Used fabric | the totals row of the marker plan |
 | Maker / pc, Used / pc | those totals ÷ CUT QTY total |
 
+## Order of the markers
+
+**Most pieces first** (user decided, 2026-12-19, for the cutting department). Auto plan lists the marker with the biggest
+total cut quantity (PCS × all its plies) at the top and the small leftovers last. Ordering by PCS alone was tried the same
+day and dropped: it put the biggest job far down the list.
+SHELL markers are ordered
+together, whatever their colors; on a contrast, Cordura or interlining sheet each fabric keeps its markers together
+(one fabric is cut at a time), biggest first within the fabric. Only the order of the rows changes: the same markers,
+plies and totals. Rows typed by hand are not moved.
+
 ## Table length rule
 
-**Rule:** for every marker, `PCS × Qty (BOM) ≤ table length` (table length in meters, entered in the marker
-page). When a marker has plies of several fabric-colors, the largest Qty of those is used (all fabric-colors
+**Warning** (user asked, 2026-12-19). A marker longer than its table is shown red. Pressing **Done** on such a sheet, or
+**Finish job**, also says so and lists the rows: the person fixes them, or goes on anyway. It warns, it does not block.
+
+**Rule:** for every marker, `PCS × Qty (BOM) ≤ table length` (table length in meters, entered for each
+fabric-color in the sheet's fabric table; see marker-making-process.md). When a marker has plies of several fabric-colors, the largest Qty of those is used (all fabric-colors
 when no plies are typed yet). So the most PCS a marker can have is `floor(table length ÷ Qty)`,
 for example 12 m ÷ 0.55 m → 21 PCS.
 A marker that breaks the rule is marked red; it is not blocked (decided by the user).

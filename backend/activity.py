@@ -1,4 +1,6 @@
 """The activity log: who did what and when, for the administrators' Logs page. See knowledge/activity-log.md."""
+import time
+
 from flask import g, has_request_context
 
 from db import connect
@@ -18,11 +20,28 @@ CREATE INDEX IF NOT EXISTS activity_log_created ON activity_log (created_at DESC
 """
 KINDS = ("Sign in", "Jobs", "Uploads", "Approvals", "Downloads", "Users", "Settings")
 PAGE = 50
+KEEP_MONTHS = 12          # lines older than this are deleted, so the table stays small
+CLEAN_EVERY = 24 * 3600   # seconds between two clean-ups
+_cleaned = 0.0
+
+
+def clean_up():
+    """Deletes the lines older than KEEP_MONTHS. Returns how many. Never raises."""
+    global _cleaned
+    _cleaned = time.time()
+    try:
+        with connect() as conn:
+            return conn.execute("DELETE FROM activity_log WHERE created_at < now() - make_interval(months => %s)",
+                                (KEEP_MONTHS,)).rowcount
+    except Exception as error:  # noqa: BLE001
+        print(f"Activity log: could not clean up ({error.__class__.__name__}: {error})", flush=True)
+        return 0
 
 
 def init():
     with connect() as conn:
         conn.execute(SCHEMA)
+    clean_up()
 
 
 def job_label(job_id, contracts):
@@ -39,6 +58,8 @@ def record(kind, action, job="", user=None):
         with connect() as conn:
             conn.execute("INSERT INTO activity_log (user_id, username, name, kind, action, job) VALUES (%s, %s, %s, %s, %s, %s)",
                          (user.get("id"), user.get("username") or "", user.get("name") or "", kind, action[:500], job[:300]))
+        if time.time() - _cleaned > CLEAN_EVERY:   # the app may run for weeks without a restart
+            clean_up()
     except Exception as error:  # noqa: BLE001
         print(f"Activity log: could not write ({error.__class__.__name__}: {error})", flush=True)
 

@@ -133,7 +133,11 @@ def _log_changes(old, new, label, removed):
     """Approvals, sheets marked done and removed screenshots, found by comparing the job before and after a save."""
     for key, what in APPROVALS:
         if bool(old.get(key)) != bool(new.get(key)):
-            record("Approvals", f"Approved {what}" if new.get(key) else f"Approval of {what} was withdrawn", label)
+            now = new.get(key)
+            if isinstance(now, dict) and now.get("skipped"):   # nobody approved: checking is off in Settings
+                record("Approvals", f"Went on without checking {what} (checking is off)", label)
+            else:
+                record("Approvals", f"Approved {what}" if now else f"Approval of {what} was withdrawn", label)
 
     def done(state):
         sheets = (state.get("sheetValues") or {}).get("sheetsdone") if isinstance(state.get("sheetValues"), dict) else None
@@ -198,7 +202,11 @@ def get_job(job_id):
         row = conn.execute(f"SELECT id, mode, state, rev, contracts FROM jobs WHERE id = %s AND {where}", [job_id, *args]).fetchone()
     if not row:
         return jsonify(error="This job does not exist any more."), 404
-    record("Jobs", "Opened the job", job_label(job_id, row.pop("contracts")))
+    label = job_label(job_id, row.pop("contracts"))
+    if request.args.get("for") == "download":   # the Download button of the jobs table only reads the job
+        record("Downloads", "Downloaded a job from the jobs table", label)
+    else:
+        record("Jobs", "Opened the job", label)
     body = json.dumps({**row, "images": _image_keys(job_id)})   # not jsonify: it would sort the fields of the job
     return Response(body, mimetype="application/json")
 

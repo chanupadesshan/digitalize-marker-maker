@@ -1,4 +1,5 @@
-// The Settings page: the countries and their factories (master tables), which an administrator adds, renames and deletes.
+// The Settings page: the countries and their factories (master tables), which an administrator adds, renames and deletes,
+// and the table length remembered for each fabric-color, which an administrator corrects or deletes.
 interface Factory { id: number; name: string; users: number; }
 interface Country { id: number; name: string; users: number; factories: Factory[]; }
 const $ = (id: string): any => document.getElementById(id);
@@ -57,7 +58,95 @@ function ask(title: string, label: string, value: string, work: (name: string) =
   $('masterName').select();
 }
 
+// ---- the remembered table lengths ----
+interface Length { fabric: string; length: number; changed_by: string; updated_at: string; }
+let saved: Length[] = [];
+
+async function callLengths(method: string, body?: unknown) {
+  const res = await fetch('/api/masters/table-lengths', { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  saved = data.rows;
+  drawLengths();
+}
+
+function drawLengths() {
+  const wanted = $('lengthSearch').value.trim().toLowerCase();
+  const rows = saved.filter((r) => r.fabric.toLowerCase().includes(wanted));
+  $('lengthCount').textContent = `${saved.length} fabric-color${saved.length === 1 ? '' : 's'} remembered${wanted ? ` · ${rows.length} shown` : ''}`;
+  const line = (cls: string, ...cells: any[]) => { const row = el('div', `lrow ${cls}`.trim()); row.append(...cells); return row; };
+  const act = (cls: string, text: string, what: string, fabric: string) => {
+    const b = el('button', `btn small ${cls}`, text);
+    b.type = 'button';
+    b.dataset.act = what;
+    b.dataset.fabric = fabric;
+    return b;
+  };
+  if (!rows.length) {
+    return $('lengthList').replaceChildren(el('p', 'mempty', saved.length ? 'No fabric matches the search.'
+      : 'Nothing saved yet. A length is remembered when a marker maker types it in a sheet.'));
+  }
+  const box = el('div', 'mcountry');
+  box.append(line('lhead', el('span', '', 'Fabric - color'), el('span', '', 'Table length'), el('span', '', 'Changed by'), el('span', '', 'Date'), el('span', '')),
+    ...rows.map((r) => {
+      const buttons = el('span', 'lbtns');
+      buttons.append(act('ghost', 'Edit', 'edit', r.fabric), act('ghost', 'Delete', 'delete', r.fabric));
+      return line('', el('span', 'mname', r.fabric), el('span', '', `${r.length} m`), el('span', 'musers', r.changed_by),
+        el('span', 'musers', new Date(r.updated_at).toLocaleDateString('en-CA')), buttons);
+    }));
+  $('lengthList').replaceChildren(box);
+}
+
+async function loadLengthList() {
+  $('lengthError').textContent = '';
+  try { await callLengths('GET'); } catch (e: any) {
+    $('lengthError').textContent = e.message;
+    $('lengthCount').textContent = '';
+  }
+}
+
+$('lengthSearch').addEventListener('input', drawLengths);
+$('lengthList').addEventListener('click', async (e: Event) => {
+  const b = (e.target as HTMLElement).closest('button[data-act]') as HTMLElement | null;
+  const row = b && saved.find((r) => r.fabric === b.dataset.fabric);
+  if (!row) return;
+  $('lengthError').textContent = '';
+  if (b.dataset.act === 'edit') {
+    return ask(`Table length of ${row.fabric}`, 'Table length in meters', String(row.length),
+      (text) => callLengths('PATCH', { fabric: row.fabric, length: text.trim().replace(',', '.') }));
+  }
+  if (!(await window.askBox({ title: `Delete the saved length of ${row.fabric}?`, text: 'Sheets will no longer fill it in. Jobs that already have it keep it.', icon: 'trash', tone: 'danger', ok: 'Delete' }))) return;
+  try { await callLengths('DELETE', { fabric: row.fabric }); } catch (err: any) { $('lengthError').textContent = err.message; }
+});
+
+// ---- how checking works (the Checking tab) ------------------------------
+function drawChecks(values: Record<string, string>) {
+  for (const row of $('checkSettings').querySelectorAll('.chkrow')) {
+    for (const b of row.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.value === values[row.dataset.name]));
+  }
+}
+
+async function callChecks(url: string, init?: RequestInit) {
+  $('checkSetError').textContent = '';
+  try {
+    const res = await fetch(url, init);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    drawChecks(data);
+    window.dispatchEvent(new Event('checks-changed'));   // the job page follows
+  } catch (e: any) { $('checkSetError').textContent = e.message; }
+}
+
+$('checkSettings').addEventListener('click', (e: Event) => {
+  const b = (e.target as HTMLElement).closest('button[data-value]') as HTMLElement | null;
+  if (!b || b.getAttribute('aria-pressed') === 'true') return;
+  const name = (b.closest('.chkrow') as HTMLElement).dataset.name;
+  callChecks('/api/masters/check-settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, value: b.dataset.value }) });
+});
+
 export async function loadMasters() {
+  loadLengthList();
+  callChecks('/api/check-settings');
   $('masterError').textContent = '';
   try { await call('GET', ''); } catch (e: any) {
     $('masterError').textContent = e.message;
@@ -70,6 +159,18 @@ async function remove(path: string, what: string) {
   try { await call('DELETE', path); } catch (e: any) { $('masterError').textContent = e.message; }
 }
 
+// The tabs of the page. "Add country" belongs to the first one.
+$('settingsTabs').addEventListener('click', (e: Event) => {
+  const picked = (e.target as HTMLElement).closest('button[data-tab]') as HTMLElement | null;
+  if (!picked) return;
+  const tab = picked.dataset.tab;
+  for (const b of $('settingsTabs').children) {
+    b.classList.toggle('on', b === picked);
+    b.setAttribute('aria-pressed', String(b === picked));
+  }
+  for (const panel of $('page-settings').querySelectorAll('[data-panel]')) panel.hidden = panel.dataset.panel !== tab;
+  $('addCountry').hidden = tab !== 'masters';
+});
 $('addCountry').addEventListener('click', () => ask('Add country', 'Country name', '', (name) => call('POST', '/countries', { name })));
 $('masterList').addEventListener('click', (e: Event) => {
   const b = (e.target as HTMLElement).closest('button[data-act]') as HTMLElement | null;

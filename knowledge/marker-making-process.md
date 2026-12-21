@@ -204,3 +204,34 @@ This is the *cut order planning* (lay planning) problem. Planned approach: Googl
   over-cut); PCS ≤ floor(table length ÷ Qty); ply limits; ratio limits.
 - Objective: the user's priorities above.
 - Result written into the marker plan cells (names, ratios, TOTL PLIS); everything else is already calculated.
+
+## POs copied from Excel (marker maker, 2026-12-18)
+
+Marker makers often have all the PO pictures of a job in one Excel sheet. They copy them together and paste once. One picture can therefore hold several POs: the app cuts it at the white space into one screenshot per PO, and each becomes its own row in the PO table (Multiple POs jobs only), and a person checks that none is missing.
+
+BOMs can be copied together the same way (2026-12-18): each bordered table becomes its own BOM. The "Wovens" and "Knits" section rows stay inside their BOM. Ctrl+V adds to the step that is open.
+
+## Marker names (marker maker asked, 2026-12-18)
+
+The team has no format for marker names, so the app makes one from the pattern details. A typed name always wins.
+
+`style - fabric article - fabric - color - M number`
+
+| Sheet | Example | Parts |
+| --- | --- | --- |
+| SHELL | `1541-1811-SHELL-M01` | BULK STY, shell article. No color: the shell colors share the markers |
+| CON | `1541-1648-CON3-9904-M01` | article, CON + the fabric number in the pattern details, the fabric's color |
+| CORDURA | `1541-1948-COR8-9904-M01` | |
+| INTER | `1541-7902-INTF-9900-M01` | F or I from the pattern details |
+
+Markers are numbered from 01 for each fabric, in row order. This format is the app's own suggestion: **confirm it with the marker maker.**
+
+## Table length is per fabric (marker makers asked, 2026-12-18)
+
+The cutting table length is **not the same for every fabric** (it is not always 8 m), so it is typed for each fabric-color of each sheet, in the sheet's fabric table. There is **no** shared table length and **no** "Auto plan all sheets" button any more (the team does not need it): Auto plan is run inside each sheet.
+
+- A marker must fit the table of every fabric it has plies for. Markers shared by several fabrics (SHELL) are therefore limited by the fabric with the least room.
+- The marker plan of a sheet opens when every fabric of that sheet has a table length.
+- Jobs saved before this change had one length for the job: it is shown for each fabric until another is typed.
+
+**The app remembers the lengths (user asked, 2026-12-18).** The length last typed for a fabric-color is saved in the database (table `fabric_table_lengths`), shared by all users **and all factories** (user, 2026-12-18: not one list per factory). A later sheet with the same fabric-color has it filled in, shown in green, for the marker maker to check; typing another replaces what is remembered. A job keeps the lengths it has: a later change does not alter it. Nothing is learned from the old one-length-per-job values. An administrator sees, corrects and deletes the remembered lengths under Settings → Table lengths (user asked, 2026-12-18).
