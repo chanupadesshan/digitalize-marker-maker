@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the .env next to this file}
       POSTGRES_DB: markerplan
     volumes: ["pgdata:/var/lib/postgresql/data"]
-    ports: ["127.0.0.1:5433:5432"]   # lets backend/app.py running on this computer reach it too
+    ports: ["0.0.0.0:5433:5432"]   # lets backend/app.py running on this computer reach it too
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U markerplan -d markerplan"]
       interval: 5s
