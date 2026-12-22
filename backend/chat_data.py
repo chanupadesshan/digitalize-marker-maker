@@ -45,10 +45,14 @@ def color_text(color):
 
 
 def size_order(code, name):
-    """Puts sizes in the column order of the app: C44, C46 ... D84, D88 ... and XS, S, M at the end."""
+    """Puts sizes in the column order of the app, as the POs print them: C44 ... C64, D84 ... D124, C146 ... C156,
+    and XS, S, M at the end."""
     number = to_number(code)
     is_word_size = number >= 900000                    # XS, S, M, XL ...
     letters = re.match("[A-Z]*", name).group()         # the letters in front: "C" of "C48"
+    digits = re.search(r"\d+", name)
+    if letters == "C" and digits and int(digits.group()) >= 100:
+        letters = "D~"                                 # C146 and up come just after the D sizes
     return is_word_size, letters, number
 
 
