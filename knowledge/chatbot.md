@@ -6,7 +6,8 @@ Then (same day): "build the chat window and connect the AI, use a very very chea
 - `backend/chat_data.py`: what the chatbot may read.
 - `backend/chat.py`: the question goes to the AI on OpenRouter (`/api/chat`). Written with LangChain (user,
   2026-12-22: "use simple chat.py, like LangChain"); the versions are fixed in `requirements.txt`.
-- `frontend/src/chat.ts`: the chat window, opened with **Ask** at the top right.
+- `frontend/src/chat.ts`: the chat window, "MarkerPlan AI", opened with **Ask AI** at the top right. The user asked
+  for the button to stand out and have a better name (2026-12-22).
 
 ## The model and the cost
 
@@ -22,7 +23,7 @@ Then (same day): "build the chat window and connect the AI, use a very very chea
 
 "Ask is used by admin only, so give me full permission to ask anything."
 
-- **Rule:** only an Administrator sees **Ask** and can use `/api/chat`.
+- **Rule:** only an Administrator sees **Ask AI** and can use `/api/chat`.
 - **Rule:** the chat may answer about everything in the app: jobs, users (with email), factories, table lengths,
   settings, activity log and AI spend. **Never passwords.** It still only reads.
 - **Rule:** users, factories, activity and spend are sent to the AI only when the question asks about them.

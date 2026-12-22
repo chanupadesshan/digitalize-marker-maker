@@ -426,9 +426,15 @@ body.app #spendTable th:first-child, body.app #spendTable td:first-child { text-
 #spendTable td small { display: block; margin-top: 2px; color: #6b7290; font-size: 12px; }
 
 /* ---- the chat: the Ask button and its window on the right (chat.ts) ---- */
-.chatbtn { display: flex; flex: none; align-items: center; gap: 6px; padding: 6px 15px 6px 12px; border: 0; border-radius: 99px; background: linear-gradient(120deg, #6366f1, #8b5cf6); color: #fff; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 12px rgba(99, 102, 241, .35); }
+.chatbtn { position: relative; isolation: isolate; display: flex; flex: none; align-items: center; gap: 7px; padding: 9px 20px 9px 16px; border: 0; border-radius: 99px; background: linear-gradient(110deg, #4f46e5, #a855f7, #ec4899, #a855f7, #4f46e5); background-size: 250% 100%; color: #fff; font: inherit; font-size: 14px; font-weight: 800; letter-spacing: .2px; cursor: pointer; box-shadow: 0 6px 18px rgba(139, 92, 246, .45); animation: chatFlow 6s linear infinite; transition: transform .15s, box-shadow .15s; }
+.chatbtn:hover { transform: translateY(-1px) scale(1.04); box-shadow: 0 10px 24px rgba(168, 85, 247, .55); }
 .chatbtn[hidden] { display: none; }
-.chatbtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.chatbtn svg { width: 19px; height: 19px; fill: currentColor; animation: chatTwinkle 2.4s ease-in-out infinite; }
+/* a ring that spreads out, to draw the eye while the chat is closed */
+.chatbtn[aria-expanded="false"]::after { content: ""; position: absolute; inset: 0; z-index: -1; border: 2px solid #a855f7; border-radius: inherit; animation: chatRing 2.4s ease-out infinite; pointer-events: none; }
+@keyframes chatFlow { to { background-position: 250% 0; } }
+@keyframes chatTwinkle { 50% { transform: scale(1.18) rotate(12deg); } }
+@keyframes chatRing { from { opacity: .7; transform: scale(1); } 70%, to { opacity: 0; transform: scale(1.22, 1.55); } }
 .chatpane { position: fixed; top: 64px; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; width: min(420px, calc(100vw - 32px)); background: #fff; border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 24px 60px rgba(31, 36, 64, .28); overflow: hidden; animation: chatIn .28s cubic-bezier(.2, .8, .2, 1); }
 .chatpane[hidden] { display: none; }
 .chathead { display: flex; align-items: center; gap: 10px; padding: 14px; color: #fff; background: radial-gradient(260px 120px at 90% 0%, rgba(56, 189, 248, .35), transparent 70%), linear-gradient(120deg, #1e1b4b, #4338ca); }
@@ -494,5 +500,6 @@ body.app #spendTable th:first-child, body.app #spendTable td:first-child { text-
 @keyframes chatIn { from { opacity: 0; transform: translateX(24px); } }
 @keyframes chatUp { from { opacity: 0; transform: translateY(8px); } }
 @keyframes chatDot { 40% { transform: translateY(-5px); } }
+@media (prefers-reduced-motion: reduce) { .chatbtn, .chatbtn svg { animation: none; } .chatbtn::after { display: none; } }
 @media (prefers-reduced-motion: reduce) { .chatpane, .chatrow, .chatcard, .chatnext, .chatmsg.wait i { animation: none; } }
 @media print { .chatpane, .chatbtn { display: none; } }
