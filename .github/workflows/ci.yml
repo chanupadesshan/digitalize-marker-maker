@@ -44,3 +44,30 @@ jobs:
       - name: Show the logs if something failed
         if: failure()
         run: docker compose logs
+
+  # Puts a push to main on the server, only after the check above passed. It runs on the server itself (a "self-hosted
+  # runner") and needs the variable DEPLOY_DIR: the folder of the app's git clone there (GitHub: Settings, Secrets and
+  # variables, Actions, Variables). Without that variable this job is skipped.
+  deploy:
+    needs: build-and-start
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_DIR != ''
+    runs-on: self-hosted
+    timeout-minutes: 20
+    concurrency: deploy         # never two deploys at the same time
+    steps:
+      - name: Pull the latest code and restart the app
+        env:
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR }}
+        run: |
+          cd "$DEPLOY_DIR"
+          git pull --ff-only origin main
+          docker compose up -d --build
+
+      - name: Check that the login page answers
+        run: |
+          for i in $(seq 30); do
+            curl -fs -o /dev/null http://localhost:5173/login.html && exit 0
+            sleep 2
+          done
+          echo "The login page does not answer after the restart."
+          exit 1
