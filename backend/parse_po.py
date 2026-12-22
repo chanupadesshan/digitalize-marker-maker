@@ -61,14 +61,17 @@ def parse_po(words):
     header = next((i for i, line in enumerate(lines) if re.match(r"size\b", line, re.I)), -1)
     if header >= 0:
         for line in (l.strip() for l in lines[header + 1:]):
-            match = re.match(r"^[-–—_~]?\s*C\s*(\d{2,3})\b(.*)$", line, re.I)
-            if not match:
+            match = re.match(r"^[-–—_~]?\s*(ONE ?SIZE|[2-8]XL|X{0,3}[SL]|M|[CD]\s\d{2,3}|[A-Z]{1,4}\d{1,4}[A-Z]{0,3}|"
+                             r"\d{1,3}\s?[/X]\s?\d{1,3}|\d{2,4}[A-Z]{0,3})(?=\s|$)(.*)$", line, re.I)
+            found = size_of(match.group(1)) if match else None
+            if not found:
                 if re.search(r"\d", line):
                     po["warnings"].append(f'Could not read the size on the line "{line}".')
                 continue
-            size, quantity = int(match.group(1)), as_number(match.group(2))
+            (size, name), quantity = found, as_number(match.group(2))
+            keep_name(po, size, name)
             if quantity is None:
-                po["warnings"].append(f"Could not read the quantity for size {size}.")
+                po["warnings"].append(f"Could not read the quantity for size {name}.")
             else:
                 po["sizes"][size] = po["sizes"].get(size, 0) + quantity
 
@@ -78,9 +81,39 @@ def parse_po(words):
     return po
 
 
+# A size is counted under a number (the marker plan works with numbers) and shown under its full printed name.
+# The same name always gets the same number: C48 is 48, 48L is 4812 (L = 12), 32/34 is 32034, XL is from 900000 up.
+WORD_SIZES = ["ONE SIZE", "ONESIZE", "XXXS", "XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL"]
+
+
+def size_of(text):
+    """(number, full name) of a size as printed ("-C48" gives (48, "C48")), or None when it is not a size."""
+    name = re.sub(r"^[\s\-–—_~.*]+|[\s.]+$", "", str(text or "")).upper()
+    if name in WORD_SIZES:
+        return 900000 + WORD_SIZES.index(name), name
+    found = re.fullmatch(r"[A-Z]{0,4}\s?(\d{1,4})", name)
+    if found:
+        return int(found[1]), name.replace(" ", "")
+    found = re.fullmatch(r"[A-Z]{0,4}\s?(\d{1,3})\s?([A-Z]{1,3})", name)
+    if found:
+        return int(found[1]) * 100 + ord(found[2][0]) - ord("A") + 1, name.replace(" ", "")
+    found = re.fullmatch(r"[A-Z]?\s?(\d{1,3})\s?[/X\-]\s?[A-Z]?\s?(\d{1,3})", name)
+    if found:
+        return int(found[1]) * 1000 + int(found[2]), name.replace(" ", "")
+    return None
+
+
+def keep_name(po, size, name):
+    """Two names with one number (C48 and D48) would be added together, so they are warned about."""
+    names = po.setdefault("sizeNames", {})
+    if names.setdefault(size, name) != name:
+        po["warnings"].append(f"The sizes {names[size]} and {name} were added together. Check them.")
+
+
 def validate(po):
     """Warn about anything missing from a PO, whichever reader produced it."""
-    for key, label in (("contract", "Contract number"), ("color", "Color ID"), ("techpack", "Tech pack"),
+    # The tech pack is not needed for the marker plan and some POs leave it empty, so it is not asked for.
+    for key, label in (("contract", "Contract number"), ("color", "Color ID"),
                        ("model", "Model ID"), ("quality", "Quality ID")):
         if not po[key]:
             po["warnings"].append(f"{label} not found.")

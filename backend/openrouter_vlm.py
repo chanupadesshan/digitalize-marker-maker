@@ -9,7 +9,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 
 import spend
-from parse_po import validate
+from parse_po import validate, size_of, keep_name
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "qwen/qwen3-vl-235b-a22b-instruct"
@@ -24,8 +24,11 @@ Copy the values exactly as printed. Reply with JSON only, no other text, in this
  "sizes": [{"size": "C48", "quantity": 10}]}
 - contract: the number under "Contract no".
 - techpack, model, quality, color: the numbers after "teckpack", "Modell ID", "QualityID", "ColorID".
+  Each number belongs to the label on its own line. If a label has nothing after it (for example "teckpack:" with no
+  number), use "" for it. Never take the number from the next line and never move the numbers below it up to fill the
+  empty one: "Modell ID", "QualityID" and "ColorID" keep their own values.
 - total: the number after "Total quantity".
-- sizes: one entry per row of the Size / Quantity table, in the order shown.
+- sizes: one entry per row of the Size / Quantity table, in the order shown, the size exactly as printed, in full, with all its letters (C48, D88, 48L, XL).
 Use "" for a text value that is not on the screenshot and null for a missing number. Do not guess or calculate.
 If the picture shows more than one purchase order (more than one "Contract no"), for example several POs copied
 together from Excel, reply with {"orders": [...]} holding one object of the shape above for each of them, row by
@@ -203,9 +206,9 @@ def boxes_of(order):
     named = order.get("boxes") if isinstance(order.get("boxes"), dict) else {}
     found = {key: to_box(named.get(key)) for key in ("contract", "color", "total")}
     for row in order.get("sizes") or []:
-        size = digits(row.get("size"))
+        size = size_of(row.get("size"))
         if size:
-            found.setdefault(str(int(size)), to_box(row.get("box") or row.get("box_2d")))
+            found.setdefault(str(size[0]), to_box(row.get("box") or row.get("box_2d")))
     return {key: box for key, box in found.items() if box}
 
 
@@ -217,11 +220,13 @@ def to_po(data):
     po["statedTotal"] = int(total) if total else None
 
     for row in data.get("sizes") or []:
-        size, quantity = digits(row.get("size")), digits(row.get("quantity"))
+        size, quantity = size_of(row.get("size")), digits(row.get("quantity"))
         if not size or not quantity:
             po["warnings"].append(f"Could not read the size row {row}.")
             continue
-        po["sizes"][int(size)] = po["sizes"].get(int(size), 0) + int(quantity)
+        size, name = size
+        po["sizes"][size] = po["sizes"].get(size, 0) + int(quantity)
+        keep_name(po, size, name)
     if not po["sizes"]:
         po["warnings"].append("Size table not found.")
     validate(po)

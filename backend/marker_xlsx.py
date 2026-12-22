@@ -18,7 +18,7 @@ from openpyxl.utils import get_column_letter as letter
 NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?")
 COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
-SIZE_SLOTS, FABRIC_SLOTS, MARKER_SLOTS = 36, 4, 30     # the manual sheet: F:AO, 4 fabric-colors, rows 12:41
+FABRIC_SLOTS, MARKER_SLOTS = 4, 30     # the manual sheet: 4 fabric-colors, rows 12:41
 SHOWN_SIZES, SHOWN_MARKERS = 12, 12                    # the rest of the slots are hidden, as in the manual sheet
 MAX_SIZES, MAX_FABRICS, MAX_MARKERS, MAX_POS, MAX_CUSTOM = 80, 12, 200, 400, 20
 
@@ -159,11 +159,13 @@ def write_marker(ws, data):
         return number(text) if NUMBER.fullmatch(text) else text
 
     sizes = [clean(s, 10) for s in data.get("sizes", [])]
+    named = [clean(s, 10) for s in items(data.get("sizeNames"))]   # with the letter: C48, D88
+    named = named if len(named) == len(sizes) else sizes
     fabrics, markers, pos = data.get("fabrics", []), data.get("markers", []), data.get("pos", [])
     custom = data.get("custom", [])
 
     # ---- positions (columns and rows), the manual sheet's when nothing is bigger than it ----
-    n_sizes = max(SIZE_SLOTS, len(sizes))
+    n_sizes = max(1, len(sizes))                              # columns: only for the sizes the sheet cuts, none empty
     n_fab = max(FABRIC_SLOTS, len(fabrics))                   # rows kept for fabric-colors: the same as the manual sheet
     n_col = max(1, len(fabrics))                              # columns: only for the fabric-colors there are, none empty
     slots, bands = separated(markers)
@@ -214,7 +216,7 @@ def write_marker(ws, data):
     for i in range(n_sizes):
         cell = style(4, first + i)
         if i < len(sizes):
-            put(cell, sizes[i])
+            put(cell, named[i])
     for i in range(n_col):
         style(4, plies[i], size=9).value = "ORD/QTY"
 
@@ -252,7 +254,7 @@ def write_marker(ws, data):
     for i in range(n_sizes):
         cell = style(head + 2, first + i, fill=pick(SIZE_FILL, i))
         if i < len(sizes):
-            calc(cell, f"={letter(first + i)}4", typed(sizes[i]))
+            calc(cell, f"={letter(first + i)}4", typed(named[i]))
     for i in range(n_col):
         col = plies[i]
         for row in (head, head + 1, head + 2):
@@ -370,7 +372,7 @@ def write_marker(ws, data):
     for k in range(n_sizes):
         cell = style(po_head, first + k)
         if k < len(sizes):
-            calc(cell, f"={letter(first + k)}4", typed(sizes[k]))
+            calc(cell, f"={letter(first + k)}4", typed(named[k]))
     for n in range(max(len(pos), 1)):
         row, po = po_head + 1 + n, pos[n] if n < len(pos) else {}
         put(style(row, 4), po.get("contract"))

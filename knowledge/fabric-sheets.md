@@ -181,3 +181,62 @@ predict when. So step 4 has two options:
   (like SHELL); **every other fabric-color has its own markers**. Auto plan works the same way.
 - Switching between the two options deletes nothing: each keeps its own sheets and marker plans.
 - Saved in `sheetValues`: `sheetmode` ('manual'), `mansheets` (id, name, fabric slots, PO colors) and `nextman`.
+
+## A fabric with the same color for every PO color has one sheet (user, 2026-12-21)
+
+The marker maker said the same fabric-color must not be repeated in several sheets: each sheet plans its own markers, so
+the same fabric would get several sets of markers where one set (for all the PO colors) is right. It happened when an
+order has two contrast fabrics and only one of them changes color: PO 1541-style order with `1645 CON 1` always 9900,
+`1800 CON 2` 8603 / 9603 / 9900, and the interlining `1980(ALL) MESH` 9906 and `2020 POCKETING` 9900 (with "interlining on
+the CON sheets"). The CON sheets are made per combination of the colors, so 1645-9900, 1980-9906 and 2020-9900 were in all
+four CON sheets.
+
+Rule (Auto suggestion): on the CON sheets, a fabric (contrast, and the interlining when it is on the CON sheets) whose
+fabric-color is **the same for every PO color** goes to **one sheet with all the PO colors**. The fabrics that change color
+are split into sheets as before (by the combination of their colors). It is done only when some fabric is shared and some
+contrast fabric changes color, and there are at least two PO colors; otherwise nothing changes.
+Names: `CON-9900 (1645 + 1980 + 2020)` for the shared sheet, `CON-8600 (1800)` for a sheet of the changing fabric; the
+names of sheets that are not split are the same as before. Jobs saved before this (with marker plans, edits or sheets done)
+keep their old sheets (`sheetValues.shared = 'keep'`), so nothing they have planned is lost; new jobs and jobs with no plan
+yet get the new sheets (`'split'`). The safety check now looks at every contrast fabric, not only the first.
+
+## The BOM is right: every BOM fabric must be in a sheet (user, 2026-12-21)
+
+The marker maker: the pattern details or a PO may be wrong (old data, a typing mistake), but **the BOM is 100% correct, and
+the BOM must be covered**. Case (job with R1800 / R1845): the pattern details have `1800 CON 2` only. The BOM has two rows for
+Fabric 4 (same place, 0.80 m): `R1800` used for 8600, 9600, 9900 and `NOT USED` for 4298, 7699, and `R1845` the other way round
+(4209, 7600). So 1845 replaces 1800 for those colors, and nothing in the pattern leads to it.
+
+How the app follows the BOM (Auto suggestion; manual sheets read fabrics the same way):
+- **A BOM row replaces a pattern fabric.** When the BOM row of a pattern fabric is `NOT USED` (no code) for a PO color, and
+  another BOM row, whose article is not in the pattern details, has **the same placement text** and a code for that color, that row
+  is the fabric for that color. So `1800 CON 2` reads 1845-4209 for 4298 and 1845-7600 for 7699, in the same box and the same
+  column, and the CON sheets are split by those codes.
+- **A BOM fabric the pattern does not have is added.** A BOM row (an article that is not in the pattern details, with a code and a
+  quantity in meters for some PO color, and not a replacement above) becomes a contrast fabric called `<article> (from the BOM)`.
+  It is in the CON sheets (a new CON sheet kind appears if the pattern has none) and in the safety check. Only the PO colors that
+  use it have a column for it: no "not found" warning for the colors where the BOM does not use it. If the user types a code of
+  that article into some other fabric's box (step 4), it counts as taken and is not added.
+- A pattern fabric that is not in the BOM at all is still warned about (pattern details wrong: check step 3).
+- The warning "X is in the BOM but in no sheet" stays as the last safety net.
+
+## A contrast fabric that changes color: one sheet, its colors share markers (user, 2026-12-21)
+
+The user pointed at the SHELL sheet (five colors of one fabric in one sheet, markers shared, each color with its own plies)
+and at the CON sheets of 1800 CON 2 (five sheets, one color each, each with its own markers): the colors of a contrast fabric
+can be combined like the shell. First both ways were offered as a choice in step 3; the user then said: **no choice, just give
+that combination**. So (Auto suggestion):
+
+- When **exactly one** contrast fabric has more than one fabric-color over the PO colors (1800 CON 2), it gets **its own sheet** `CON-<article> (all colors)`
+  (a sheet with `share: true`, kind contrast) with **all PO colors**. Its fabric-colors (1800-8603, 1800-9603, 1800-9900,
+  1845-4209, 1845-7600) share the markers like SHELL (`sharedMarkers()`; Auto plan asks for the method as on SHELL; the table
+  length of each fabric-color still counts; marker names are style-article-CON<code>-M01, no color).
+- The fabrics that have the **same fabric-color for every PO color** (1645-9900, 1933, 1936, 2020, 1980) stay together in **one
+  sheet with all PO colors, each fabric with its own markers** (a different fabric has different pieces), named
+  `CON-9900 (1645 + ...)`. Interlining kept on the CON sheets goes to that sheet too, each row with its own markers.
+- When **two or more** contrast fabrics change color together (1845, 1648, 1811 follow the color, as in the 1541 order), nothing
+  changes: one CON sheet for each color combination, each holding all of them, as in the team's workbook (each CON-8900 / 9600 /
+  9900 sheet has its own markers per fabric). Nothing changes either where no contrast fabric changes color. A job saved with marker work, edited sheets or sheets
+  done before this (`sheetValues.shared = 'keep'`) keeps its old sheets, so nothing planned is lost.
+- Check with the marker maker: the colors of one sheet can be of two articles (1800 and 1845 for the same place, same 0.80 m),
+  and then the markers are shared by both; the fabric width of the two must be the same. If not, Manual sheets can split them.

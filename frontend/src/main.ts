@@ -2,7 +2,7 @@ import { addSignOut } from './auth';
 import { connectJobs, detach, flush, isSwitching, jobChanged, leaveJob, openJobId } from './jobstore';
 import './shell';
 import { splitPicture, splitTables } from './splitpo';
-import { differences, isChecked, openPoCheck } from './pocheck';
+import { differences, isChecked, openPoCheck, sortSizes } from './pocheck';
 import { showHint, watchGuide } from './guide';
 import { pageHints } from './hints';
 import './shell.css';
@@ -52,6 +52,9 @@ function el(tag: string, props: Record<string, any> = {}, ...children: any[]): a
   return node;
 }
 
+// A size by its full name as the POs print it (C48, D88, XL); the bare number when no PO has it.
+const sizeName = (s) => pos.find((p) => p.sizeNames?.[s])?.sizeNames[s] || String(s);
+const inOrder = (sizes) => sortSizes(sizes, sizeName);
 const rowTotal = (po) => (Object.values(po.sizes) as any[]).reduce((sum, q) => sum + (Number(q) || 0), 0);
 
 // ---- keeping the table between pages and refreshes ------------------------
@@ -84,8 +87,8 @@ function saveState() {
     nextId, approval, bomApproval, patApproval, patMerge, cordMerge, sheetValues,
     pats: pats.map(({ id, name, headers, rows, check, image }) => ({ id, name, headers, rows, check, hasImage: Boolean(image) })),
     boms: boms.map(({ id, name, colors, sections, image }) => ({ id, name, colors, sections, hasImage: Boolean(image) })),
-    pos: pos.map(({ id, contract, color, techpack, model, quality, statedTotal, sizes, warnings, name, image, picture, checked, second, auto }) =>
-      ({ id, contract, color, techpack, model, quality, statedTotal, sizes, warnings, name, picture, checked, second, auto, hasImage: Boolean(image) })),
+    pos: pos.map(({ id, contract, color, techpack, model, quality, statedTotal, sizes, sizeNames, warnings, name, image, picture, checked, second, auto }) =>
+      ({ id, contract, color, techpack, model, quality, statedTotal, sizes, sizeNames, warnings, name, picture, checked, second, auto, hasImage: Boolean(image) })),
   }));
   jobChanged();
 }
@@ -100,7 +103,7 @@ function markerSummary() {
     const list = sheetList();
     const fabrics = [];
     for (const sheet of list) inSheet(sheet, () => {
-      const calc = markerCalc(), sizes = groups()[0].sizes, rows = markerLayout().rows;
+      const calc = markerCalc(), sizes = sheetSizes(), rows = markerLayout().rows;
       const typed = (r, c) => plan()[`mk|${r}|${c}`] || '';
       for (const fc of fabricColors()) {
         const f = { sheet: String(sheet.name), fabric: String(fc.name), bom: fc.qty || 0, order: 0, left: 0, over: 0,
@@ -179,6 +182,13 @@ async function restore() {
       patMerge = ['yes', 'no', 'con'].includes(saved.patMerge) ? saved.patMerge : '';
       cordMerge = saved.cordMerge === 'yes' || saved.cordMerge === 'no' ? saved.cordMerge : '';
       sheetValues = saved.sheetValues && typeof saved.sheetValues === 'object' ? saved.sheetValues : {};
+      // A job from before the shared fabrics got their own sheet keeps its sheets when it already has work in them.
+      if (sheetValues.shared === undefined) {
+        const filled = (v) => Object.keys(v || {}).length > 0;
+        const planned = Object.values(sheetValues.plans || {}).some((p: any) => Object.keys(p || {}).some((k) => !/^tla?\|/.test(k)))
+          || filled(sheetValues.sheetedit) || filled(sheetValues.sheetsdone) || filled(sheetValues.newsheets) || filled(sheetValues.mansheets);
+        sheetValues.shared = planned ? 'keep' : 'split';
+      }
       pats = await Promise.all(saved.pats.map(async (t) => {
         let image = '';
         try {
@@ -308,12 +318,53 @@ async function readFile(file, job) {
 
 // ---- checks -------------------------------------------------------------
 function problems(po) {
-  const list = [...po.warnings];
+  // "Tech pack not found" is not a problem: it is not needed, and jobs read before this was decided still carry it.
+  // Also the "not found" ones that were typed in since (or taken from the second reading), which would otherwise stay.
+  const filled: Record<string, unknown> = { 'Contract number not found.': po.contract, 'Color ID not found.': po.color, 'Model ID not found.': po.model,
+    'Quality ID not found.': po.quality, 'Total quantity not found, so sizes could not be checked.': po.statedTotal };
+  const list = po.warnings.filter((w) => w !== 'Tech pack not found.' && !filled[w]);
   if (po.statedTotal !== null && rowTotal(po) !== po.statedTotal) {
     list.push(`Sizes add up to ${rowTotal(po)} but the PO says ${po.statedTotal}.`);
   }
   if (po.contract && pos.filter((p) => p.contract === po.contract).length > 1) list.push('This contract number was uploaded more than once.');
   return list;
+}
+
+// A warning of one PO as a card (issueItem): what is wrong, why it matters, the facts and what to do.
+function poIssue(po, text) {
+  const name = po ? (po.contract ? `PO ${po.contract}` : po.name || 'A PO') : '';
+  const check = ['Check the POs', () => $('checkPos').click()];
+  const who = po ? [['PO', name]] : [];
+  let m;
+  if ((m = text.match(/^(Contract number|Color ID|Model ID|Quality ID) not found\.$/)))
+    return { text: `${name}: ${text}`, head: `${name}: ${m[1].replace(/^./, (c) => c.toLowerCase())} not found`, action: check,
+      why: `It could not be read from the screenshot.${m[1] === 'Contract number' || m[1] === 'Color ID' ? ' The marker plan needs it.' : ''}`, facts: who,
+      todo: 'Open Check the POs and click the red Gemini number if it has it, or press Edit table and type it from the screenshot.' };
+  if (text.startsWith('Total quantity not found'))
+    return { text: `${name}: ${text}`, head: `${name}: the PO total was not read`, why: 'The sizes cannot be checked against the total printed on the PO.', facts: who,
+      todo: 'Compare the sizes with the screenshot yourself.', action: check };
+  if ((m = text.match(/^Sizes add up to (\d+) but the PO says (\d+)/)))
+    return { text: `${name}: ${text}`, head: `${name}: the sizes do not add up to the PO total`, why: 'A size was probably read wrongly or is missing.',
+      facts: [...who, ['Sizes add up to', m[1]], ['The PO says', m[2]], ['Difference', String(Math.abs(Number(m[1]) - Number(m[2])))]],
+      todo: 'Compare each size with the screenshot and fix the wrong one.', action: check };
+  if (text.startsWith('Size table not found'))
+    return { text: `${name}: ${text}`, head: `${name}: no sizes were read`, why: 'The size table of the screenshot could not be read.', facts: who,
+      todo: 'Upload the screenshot again, or press Edit table and add the sizes by hand.' };
+  if (text.startsWith('Could not read'))
+    return { text: `${name}: ${text}`, head: `${name}: a size could not be read`, why: text.replace(/\s*\{.*$/, '').replace(/\.$/, '') + '.', facts: who,
+      todo: 'Compare with the screenshot and type the number.', action: check };
+  if (text.includes('uploaded more than once'))
+    return { text: `${name}: ${text}`, head: `${name} was uploaded more than once`, why: 'The same PO would be counted twice.', facts: who,
+      todo: 'Remove the extra copy from the table.' };
+  if ((m = text.match(/^The second reading \(Gemini\) differs: (.*)\.$/)))
+    return { text: `${name}: ${text}`, head: `${name}: Gemini reads it differently`, why: 'The two readings do not agree, so one of them is wrong.',
+      facts: [...who, ...m[1].split(', ').map((d) => ['Gemini reads', d])],
+      todo: 'Open Check the POs and click the red number if Gemini is right.', action: check };
+  if ((m = text.match(/^The uploaded POs have different (.*) numbers/)))
+    return { text, head: `The POs have different ${m[1]} numbers`, why: 'POs with different numbers may not belong in one table.',
+      facts: [[m[1][0].toUpperCase() + m[1].slice(1), values(Object.keys(DETAILS).find((k) => DETAILS[k][1] === m[1]) || '').join(' / ')]],
+      todo: 'Check that these POs belong together. Remove the one that does not.' };
+  return { text: name ? `${name}: ${text}` : text };
 }
 
 // Where the Check PO screen's second reading differs, until a person has checked that PO.
@@ -330,7 +381,8 @@ const values = (key) => [...new Set(pos.map((p) => p[key]).filter(Boolean))];
 function groups() {
   if (!pos.length) return [];
   const rows = [...pos].sort(byContract);
-  const sizes = [...new Set([...STANDARD_SIZES, ...rows.flatMap((p) => Object.keys(p.sizes).map(Number))])].sort((a, b) => a - b);
+  const used = rows.flatMap((p) => Object.keys(p.sizes).map(Number));
+  const sizes = inOrder([...new Set(used.length ? used : STANDARD_SIZES)]);   // no column for a size no PO has
   const caption = Object.keys(DETAILS).map((k) => `${DETAILS[k][0]} ${values(k).join(' / ') || '?'}`).join('  |  ');
   return [{ caption, sizes, rows }];
 }
@@ -382,7 +434,7 @@ function refresh() {
     po.tr.classList.toggle('problem', list.length > 0);
     po.tr.classList.toggle('checked', isChecked(po));
     po.tr.title = list.join('\n');
-    for (const text of list) issues.push(`${po.contract || po.name}: ${text}`);
+    for (const text of list) issues.push(poIssue(po, text));
   }
   if (grandCell) {
     for (const [s, cellEl] of Object.entries(footCells) as [string, any][]) {
@@ -392,22 +444,24 @@ function refresh() {
     grandCell.textContent = pos.reduce((n, p) => n + rowTotal(p), 0);
   }
   for (const key of Object.keys(DETAILS)) {
-    if (values(key).length > 1) issues.push(`The uploaded POs have different ${DETAILS[key][1]} numbers. Check that they belong in one table.`);
+    if (values(key).length > 1) issues.push(poIssue(null, `The uploaded POs have different ${DETAILS[key][1]} numbers. Check that they belong in one table.`));
   }
   $('overall').replaceChildren(...(pos.length ? [flagged
     ? el('span', { className: 'badge check', textContent: `${flagged} to check` })
     : el('span', { className: 'badge ok', textContent: 'All OK' })] : []));
   $('issues').replaceChildren(...(issues.length
-    ? [el('strong', { textContent: 'Needs your attention' }), el('ul', {}, ...issues.map((t) => el('li', { textContent: t })))]
+    ? [el('div', { className: 'covwarn' }, el('strong', { textContent: 'Needs your attention' }),
+        el('p', { className: 'cvsum', textContent: `${issues.length === 1 ? '1 thing' : `${issues.length} things`} to check. Compare ${issues.length === 1 ? 'it' : 'them'} with the screenshot.` }),
+        el('ul', { className: 'cvlist' }, ...issues.map((line) => issueItem(line, true))))]
     : []));
 
   const sizesUsed = new Set(pos.flatMap((p) => Object.keys(p.sizes)));
-  const sizeNums = [...sizesUsed].map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  const sizeNums = inOrder([...sizesUsed].map(Number).filter(Number.isFinite));
   const piecesAll = pos.reduce((s, p) => s + rowTotal(p), 0);
   $('stats').replaceChildren(...(pos.length ? [
     kpi('step1', 'blue', 'POs', pos.length, [...pos].sort(byContract).map((p) => p.contract).filter(Boolean).join(' · ').slice(0, 60)),
     kpi('pieces', 'green', 'Total pieces', piecesAll.toLocaleString(), `about ${Math.round(piecesAll / pos.length).toLocaleString()} per PO`),
-    kpi('sizes', 'purple', 'Sizes used', sizesUsed.size, sizeNums.length ? `size ${sizeNums[0]} to ${sizeNums[sizeNums.length - 1]}` : ''),
+    kpi('sizes', 'purple', 'Sizes used', sizesUsed.size, sizeNums.length ? `size ${sizeName(sizeNums[0])} to ${sizeName(sizeNums[sizeNums.length - 1])}` : ''),
     flagged ? kpi('alert', 'warn', 'Need checking', flagged, 'compare with the screenshots') : kpi('check', 'green', 'Checks', 'All passed', 'totals and sizes match'),
   ] : []));
   if (typeof renderChart === 'function') renderChart();
@@ -442,8 +496,10 @@ function render() {
   $('tags').replaceChildren(...Object.keys(DETAILS).map((k) =>
     el('span', { className: 'tag' }, `${DETAILS[k][0]} `, el('b', { textContent: values(k).join(' / ') || '?' }))));
 
+  // While the table is edited, the standard sizes are there too, to type a missing one into.
+  const sizes = editing ? inOrder([...new Set([...STANDARD_SIZES, ...group.sizes])]) : group.sizes;
   const head = el('tr', {}, el('th', { textContent: 'Contract' }), el('th', { textContent: 'Color' }),
-    ...group.sizes.map((s) => el('th', { textContent: s })),
+    ...sizes.map((s) => el('th', { textContent: sizeName(s) })),
     el('th', { className: 'total', textContent: 'Total' }), ...(editing ? [el('th', { className: 'drop' })] : []));
 
   const body = group.rows.map((po) => {
@@ -451,7 +507,7 @@ function render() {
     po.tr = el('tr', {},
       el('td', { className: 'id' }, input(po.contract, 'Contract number', (v) => po.contract = v)),
       el('td', { className: 'id' }, input(po.color, 'Color ID', (v) => po.color = v)),
-      ...group.sizes.map((s) => el('td', {}, input(po.sizes[s] ?? '', `Size ${s}`, (v) => {
+      ...sizes.map((s) => el('td', {}, input(po.sizes[s] ?? '', `Size ${sizeName(s)}`, (v) => {
         if (v === '') delete po.sizes[s];
         else po.sizes[s] = Number(v.replace(/\D/g, '')) || 0;
       }))),
@@ -475,7 +531,7 @@ function render() {
   footCells = {};
   grandCell = el('td', { className: 'total' });
   const foot = el('tr', {}, el('td', { colSpan: 2, textContent: 'Total' }),
-    ...group.sizes.map((s) => (footCells[s] = el('td'))), grandCell, ...(editing ? [el('td', { className: 'drop' })] : []));
+    ...sizes.map((s) => (footCells[s] = el('td'))), grandCell, ...(editing ? [el('td', { className: 'drop' })] : []));
   $('table').replaceChildren(el('thead', {}, head), el('tbody', {}, ...body), el('tfoot', {}, foot));
   refresh();
 }
@@ -865,14 +921,24 @@ const mainRow = (rows) => rows.find((r) => /shell\s*1/i.test(r.placement || ''))
   || rows.find((r) => /main\s*fabric|\bshell\b(?![\s_-]*\d)/i.test(r.placement || '')) || null;
 const shellRow = (rows) => mainRow(rows) || rows[0];
 // The row of a fabric by its Dev No. A number used twice (1811) is the other row, not the main one.
-const devRow = (dev) => (rows) => {
+// The BOM is right (knowledge/fabric-sheets.md): when this row is NOT USED for the PO color, the row of another article
+// with the same placement, which the pattern details do not have, is the fabric (1845 for 1800).
+const placeKey = (row) => String(row?.placement || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const usedAt = (row, col) => Boolean(digitsOf(row?.cells?.[col]?.code));
+const replacementRow = (rows, col, own, devs) => {
+  const key = placeKey(own);
+  return key ? rows.find((r) => r !== own && !devs.has(devOf(r)) && usedAt(r, col) && placeKey(r) === key) : undefined;
+};
+const devRow = (dev) => (rows, col?) => {
   const main = mainRow(rows), same = rows.filter((r) => devOf(r) === dev);
-  return same.find((r) => r !== main) || same[0];
+  const own = same.find((r) => r !== main) || same[0];
+  if (col === undefined || !own || usedAt(own, col)) return own;
+  return replacementRow(rows, col, own, new Set(patternRows().map((f) => f.dev))) || own;
 };
 
 // Fabrics the user changed on step 4: 'slot|PO color' -> '1812-5300'. The slot is the fabric of the pattern details.
 const slotOf = (row) => (row.kind === 'shell' ? 'shell' : row.kind === 'lining' ? `int:${row.dev}:${row.code}` : `con:${row.dev}`);
-const oldSlotOf = (slot) => (slot?.startsWith('int:') && patternFabrics().find((f) => f.was && slotOf(f) === slot)?.was) || '';
+const oldSlotOf = (slot) => (slot?.startsWith('int:') && patternRows().find((f) => f.was && slotOf(f) === slot)?.was) || '';
 const fabricFix = (slot, color) => {
   if (!slot) return '';
   const fixes = sheetValues.fabfix || {}, old = oldSlotOf(slot);
@@ -894,7 +960,7 @@ function bomColumn(color) {
 function readFabric(color, pick, slot = '') {
   const at = bomColumn(color);
   const codeOf = (r) => digitsOf(r.cells[at.col]?.code);
-  let row = at && pick(at.rows), dev = '', code = '';
+  let row = at && pick(at.rows, at.col), dev = '', code = '';
   const fix = fabricFix(slot, color);
   if (fix) {
     [dev, code] = fix.split('-');
@@ -940,7 +1006,7 @@ function poTableCopy() {
   const sum = (s) => group.rows.reduce((n, p) => n + (Number(p.sizes[s]) || 0), 0);
   return el('table', { className: 'mtable potable' },
     el('thead', {}, el('tr', {}, el('th', { textContent: 'Contract' }), el('th', { textContent: 'Color' }),
-      ...group.sizes.map((s) => el('th', { textContent: s })), el('th', { className: 'total', textContent: 'Total' }))),
+      ...group.sizes.map((s) => el('th', { textContent: sizeName(s) })), el('th', { className: 'total', textContent: 'Total' }))),
     el('tbody', {}, ...group.rows.map((p) => el('tr', {}, cell(p.contract, 'id'), cell(p.color, 'id'),
       ...group.sizes.map((s) => cell(p.sizes[s] ?? '')), cell(rowTotal(p), 'total')))),
     el('tfoot', {}, el('tr', {}, el('td', { colSpan: 2, textContent: 'Total' }),
@@ -1114,6 +1180,14 @@ function fabricColors() {
   const merged = sheetCtx ? shellGroups(sheetCtx.pos) : mergedGroups();
   return fabricOrder(merged).map((d) => fabricEntry(d, merged.get(d), 'SH'));
 }
+// A sheet shows only the sizes it cuts: those its fabric-colors have an order for, and any a marker row has a ratio in.
+function sheetSizes() {
+  const fcs = fabricColors(), rows = markerLayout().rows, cells = plan();
+  const typed = Object.keys(cells).flatMap((key) => key.match(/^mk\|\d+\|s(\d+)$/)?.slice(1) || []).map(Number);
+  const all = inOrder([...new Set([...groups()[0].sizes, ...typed])]);
+  const used = all.filter((s) => fcs.some((f) => Number(f.order[s]) > 0) || rows.some((r) => Number(cells[`mk|${r}|s${s}`]) > 0));
+  return used.length ? used : all;   // no fabric-colors yet: every size
+}
 const fabricEntry = (d, g, type, name = g.name) =>
   ({ d, name, type, qty: g.qty, order: g.sizes, contracts: [...g.contracts].sort(), colors: [...g.colors].sort() });
 
@@ -1148,7 +1222,7 @@ function mixedFabrics(sheet) {
 function sheetMissing() {
   const main = { name: 'Main fabric', pick: shellRow, slot: 'shell' };
   const rows = !sheetCtx || sheetCtx.kind === 'shell' ? [main]
-    : [...(sheetCtx.rows.some((r) => r.kind === 'shell') ? [main] : []), ...sheetCtx.rows.filter((r) => r.kind !== 'shell')];
+    : [...(sheetCtx.rows.some((r) => r.kind === 'shell') ? [main] : []), ...sheetCtx.rows.filter((r) => r.kind !== 'shell' && !r.fromBom)];
   return rows.flatMap((row) => {
     const colors = [...new Set(fabricGroups(sheetPos(), row.pick || devRow(row.dev), row.slot || slotOf(row)).missing.map((p) => p.color || '(no color)'))];
     return colors.length ? [`${row.name}: no BOM row gives its color for PO color ${colors.join(', ')}.`] : [];
@@ -1167,7 +1241,8 @@ function inSheet(sheet, fn) {
   try { return fn(); } finally { sheetCtx = before; }
 }
 // SHELL markers are shared by the sheet's fabric-colors; on a CON or INTER sheet every fabric has its own markers.
-const sharedMarkers = () => !sheetCtx || sheetCtx.kind === 'shell';
+// (a contrast sheet of one fabric whose colors share markers, `share`, works like SHELL)
+const sharedMarkers = () => !sheetCtx || sheetCtx.kind === 'shell' || Boolean(sheetCtx.share);
 const plan = () => {
   if (!sheetCtx || sheetCtx.id === 'shell') return sheetValues;
   if (!sheetValues.plans) sheetValues.plans = {};
@@ -1191,7 +1266,7 @@ function styleNo() {
 // Returns { row id: name }. See knowledge/marker-making-process.md.
 function markerNames(fcs) {
   const v = (r, c) => Number(plan()[`mk|${r}|${c}`]) || 0;
-  const sizes = groups()[0].sizes;
+  const sizes = sheetSizes();
   const clean = (s) => String(s ?? '').replace(/[^\w+]/g, '').toUpperCase();
   const style = clean(styleNo());
   const shell = [...new Set(fabricKinds().shell.map((f) => f.dev).filter(Boolean))].join('+');
@@ -1203,7 +1278,9 @@ function markerNames(fcs) {
     if (!plied.length && !sizes.some((s) => v(r, `s${s}`))) continue;
     const fc: any = plied[0] || (fcs.length === 1 ? fcs[0] : null);
     if (!sharedMarkers() && !fc) continue;   // which fabric it is for is not known yet
-    const parts = sharedMarkers() || fc.type === 'SH' ? [style, shell, shellName]
+    const own: any = sheetCtx?.share ? fcs[0] : null;   // a sheet of one contrast fabric: named by the fabric, no color
+    const parts = own ? [style, own.dev, `${own.type === 'COD' ? 'COR' : own.type}${clean(own.pat)}`]
+      : sharedMarkers() || fc.type === 'SH' ? [style, shell, shellName]
       : [style, fc.dev, `${fc.type === 'COD' ? 'COR' : fc.type}${clean(fc.pat)}`, clean(fc.d.split('_')[1])];
     const start = parts.filter(Boolean).join('-');
     count[start] = (count[start] || 0) + 1;
@@ -1222,7 +1299,7 @@ function markerNames(fcs) {
 // Shell fabrics: maker and used fabric totals, and both divided by the cut quantity.
 const LAYER_EXTRA = 1;   // layer length = marker length + 1, in the same unit as typed
 function markerCalc() {
-  const sizes = groups()[0].sizes;
+  const sizes = sheetSizes();
   const fcs = fabricColors();
   const v = (r, c) => plan()[`mk|${r}|${c}`] || '';
   const n = (x) => { const f = parseFloat(String(x).replace(',', '.')); return Number.isFinite(f) ? f : 0; };
@@ -1325,7 +1402,7 @@ window.planMethod = () => (plan().mkmethod === 'order' ? 'order' : 'compare');
 // Replaces the ratios and plies of the marker rows; names, lengths and colors are kept. Returns a message.
 window.autoPlan = async (reset = false, method = planMethod()) => {
   const sheet = sheetCtx;   // kept: after waiting for the server, the same sheet is filled
-  const sizes = groups()[0].sizes;
+  const sizes = sheetSizes();
   const fcs = fabricColors();
   if (!fcs.length) return { msg: 'There are no fabric-colors to plan.' };
   const noLength = fcs.filter((fc) => !tableLen(fc.d));
@@ -1344,7 +1421,7 @@ window.autoPlan = async (reset = false, method = planMethod()) => {
   let reply, maxPcs = 0;
   if (sharedMarkers()) {
     const qty = Math.max(0, ...fcs.map((fc) => fc.qty));
-    if (!qty) return { msg: 'The BOM shell row has no Qty, so the most PCS per marker is not known.' };
+    if (!qty) return { msg: sheetCtx?.share ? 'The BOM row of this fabric has no Qty, so the most PCS per marker is not known.' : 'The BOM shell row has no Qty, so the most PCS per marker is not known.' };
     const withQty = fcs.filter((fc) => fc.qty > 0);
     const short = withQty.find((fc) => most(fc) < 1);
     if (short) return { msg: tooShort(short) };
@@ -1439,7 +1516,7 @@ function fillPlan(reply, { reset, method, sizes, fcs, maxPcs }) {
 // Returns { name, text, refs }: refs are the keys of the cells it is calculated from.
 window.cellFormula = (key, view) => withView(view, () => cellFormulaNow(key));
 function cellFormulaNow(key) {
-  const sizes = groups()[0].sizes;
+  const sizes = sheetSizes();
   const fcs = fabricColors();
   const calc = markerCalc();
   const typed = (r, c) => plan()[`mk|${r}|${c}`] || '';
@@ -1478,8 +1555,8 @@ function cellFormulaNow(key) {
     const order = Number((fcs.find((f) => f.d === d) || { order: {} }).order[size]) || 0;
     const used = usedRows.filter((r) => typed(r, `pl:${d}`) && Number(typed(r, `s${size}`)));
     const parts = used.map((r) => `${typed(r, `pl:${d}`)}×${typed(r, `s${size}`)}`);
-    return { name: `Left to cut, size ${size} · ${fcName(d)}`,
-      text: `= order quantity − (TOTL PLIS × ratio of size ${size}, every marker row) = ${order} − (${sum(parts)}) = ${num(calc[key])}`,
+    return { name: `Left to cut, size ${sizeName(size)} · ${fcName(d)}`,
+      text: `= order quantity − (TOTL PLIS × ratio of size ${sizeName(size)}, every marker row) = ${order} − (${sum(parts)}) = ${num(calc[key])}`,
       refs: used.flatMap((r) => [`mk|${r}|pl:${d}`, `mk|${r}|s${size}`]) };
   }
   if (!(m = key.match(/^mk\|(\d+)\|(.+)$/))) return null;
@@ -1498,7 +1575,7 @@ function cellFormulaNow(key) {
     const check = tableCheck(Number(calc[key]) || 0, fcs.filter((fc) => typed(r, `pl:${fc.d}`) !== ''), fcs);
     const rule = !check ? '' : `  ·  Table check: ${num(calc[key])} × ${check.qty} m (Qty of ${check.fabric}) = ${Math.round(check.length * 100) / 100} m `
       + (check.ok ? `≤ ${check.table} m ✓` : `> ${check.table} m ✗ too long for the table`);
-    return { name: `PCS${at}`, text: `= sum of the size ratios = ${sum(used.map((s) => `${typed(r, `s${s}`)} (${s})`))} = ${num(calc[key])}${rule}`,
+    return { name: `PCS${at}`, text: `= sum of the size ratios = ${sum(used.map((s) => `${typed(r, `s${s}`)} (${sizeName(s)})`))} = ${num(calc[key])}${rule}`,
       refs: sizes.map((s) => `mk|${r}|s${s}`) };
   }
   if ((m = col.match(/^(cq|mf|uf):(\w+)$/))) {
@@ -1512,7 +1589,7 @@ function cellFormulaNow(key) {
     }[k];
     return { name: `${f[0]} · ${fcName(d)}${at}`, text: `${f[1]} = ${calc[key] || '0'}`, refs: f[2] };
   }
-  const label = col.startsWith('pl:') ? `TOTL PLIS · ${fcName(col.slice(3))}` : col.startsWith('s') ? `Ratio of size ${col.slice(1)}` : cols[col] || (markerLayout().cols.find((c) => c.id === col) || {}).title || col;
+  const label = col.startsWith('pl:') ? `TOTL PLIS · ${fcName(col.slice(3))}` : col.startsWith('s') ? `Ratio of size ${sizeName(col.slice(1))}` : cols[col] || (markerLayout().cols.find((c) => c.id === col) || {}).title || col;
   return { name: `${label}${at}`, text: 'Typed value. Type to change it.', refs: [] };
 };
 
@@ -1559,7 +1636,7 @@ function markerColumns(sizes, fcs, lay) {
   const cols = [
     { id: 'name', label: 'MARKER NAME' }, { id: 'width', label: 'MARKER WIDTH' }, { id: 'length', label: 'MARKER LENGTH' },
     { id: 'layer', label: 'LAYER LENGTH', kind: 'layer' }, { id: 'eff', label: 'MARKER EFF' },
-    ...sizes.map((s) => ({ id: `s${s}`, label: String(s), size: s, group: 'ratio', groupLabel: 'MARKER RATIO BREAKDOWN', hcls: 'size' })),
+    ...sizes.map((s) => ({ id: `s${s}`, label: sizeName(s), size: s, group: 'ratio', groupLabel: 'MARKER RATIO BREAKDOWN', hcls: 'size' })),
     { id: 'pcs', label: 'PCS', kind: 'pcs', hcls: 'pcs' },
     ...fcs.map((f, i) => ({ id: `pl:${f.d}`, label: 'TOTL PLIS', group: `pl:${f.d}`, groupLabel: f.name, fc: f.d, tint: i })),
     ...fcs.flatMap((f, i) => [['cq', 'CUT QTY'], ['mf', 'MAKER FABRIC'], ['uf', 'USED FABRIC']]
@@ -1569,7 +1646,7 @@ function markerColumns(sizes, fcs, lay) {
   // inside a group it joins the group.
   for (const x of lay.cols) {
     let at = x.after === '^' ? -1 : cols.findIndex((c) => c.id === x.after);
-    if (at < 0 && x.after !== '^') at = cols.length - 1;
+    if (at < 0 && x.after !== '^') at = /^s\d+$/.test(x.after) ? cols.findIndex((c) => c.id === 'pcs') - 1 : cols.length - 1;
     const prev = cols[at], next = cols[at + 1];
     const inGroup = prev && next && prev.group && prev.group === next.group;
     cols.splice(at + 1, 0, { id: x.id, label: x.title || 'NEW', custom: true,
@@ -1582,7 +1659,7 @@ function markerColumns(sizes, fcs, lay) {
 const colLetter = (i) => { let s = ''; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
 
 function markerTable() {
-  const sizes = groups()[0].sizes;
+  const sizes = sheetSizes();
   const fcs = fabricColors();
   const lay = markerLayout();
   const th = (text, props = {}) => el('th', { textContent: text, ...props });
@@ -1866,7 +1943,8 @@ function sheetBlocks(sheet) {
   }
   const issues = coverage();
   if (issues.length) blocks.unshift(el('div', { className: 'covwarn', role: 'alert' }, el('strong', { textContent: issuesTitle(issues) }),
-    el('ul', {}, ...issues.map((line) => el('li', { textContent: line.text }))), el('span', { textContent: 'You can fix this on step 4 of the main page.' })));
+    el('p', { className: 'cvsum', textContent: issuesSummary(issues) }), el('ul', { className: 'cvlist' }, ...issues.map((line) => issueItem(line, false))),
+    el('span', { textContent: 'You fix this on the main page, in the step named on each card.' })));
   return blocks;
 }
 function sheetContentsRaw(sheet) {
@@ -2073,8 +2151,8 @@ function renderPatSummary() {
   saveState();
 }
 
-// The fabrics of the pattern details: { dev (article number), name, code, kind: shell / contrast / lining, type }.
-function patternFabrics() {
+// The fabrics of the pattern details, as printed: { dev (article number), name, code, kind: shell / contrast / lining, type }.
+function patternRows() {
   return pats.flatMap((t) => {
     const art = t.headers.findIndex((h) => /artic/i.test(h));
     const isFab = (h, i) => i !== art && /^fabric$/i.test(h.trim());
@@ -2092,6 +2170,35 @@ function patternFabrics() {
     });
   });
 }
+// BOM fabrics the pattern details do not have (the BOM is right, so they must be cut): one contrast fabric per article.
+// A row that only stands in for a pattern fabric for some PO color (1845 for 1800) is not one; see devRow.
+function bomExtras(base) {
+  const devs = new Set(base.map((f) => f.dev)), found = new Map();
+  const typed = new Set(Object.values(sheetValues.fabfix || {}).map((v) => String(v).split('-')[0]));
+  for (const color of colorsOfList(pos)) {
+    const at = bomColumn(String(pos.find((p) => colorKey(p) === color)?.color || '').trim());
+    if (!at) continue;
+    const stands = new Set();
+    for (const f of base) {
+      if (f.kind === 'shell') continue;
+      const own = devRow(f.dev)(at.rows);
+      const rep = own && !usedAt(own, at.col) ? replacementRow(at.rows, at.col, own, devs) : undefined;
+      if (rep) stands.add(rep);
+    }
+    const main = shellRow(at.rows);   // the main fabric is picked by its place (Shell 1), whatever its article says
+    for (const row of at.rows) {
+      const dev = devOf(row);
+      if (!dev || row === main || devs.has(dev) || typed.has(dev) || found.has(dev) || stands.has(row) || !usedAt(row, at.col)
+        || !/\d\s*(m|cm|mm)\b/i.test(row.qty || '') || !qtyMeters(row.qty)) continue;
+      found.set(dev, { dev, code: '', kind: 'contrast', was: '', name: `${dev} (from the BOM)`, type: 'CON', fromBom: true });
+    }
+  }
+  return [...found.values()];
+}
+function patternFabrics() {
+  const base = patternRows();
+  return [...base, ...bomExtras(base)];
+}
 
 // The pattern rows each kind of sheet holds.
 // cord 'yes': Cordura is connected with the CON sheets (a column in each, as in the team's manual workbook).
@@ -2104,30 +2211,59 @@ function fabricKinds(cord = cordMerge) {
 }
 
 // The sheets the app suggests, before the user changes anything.
+const codeOfFabric = (f, p) => readFabric(p.color, devRow(f.dev), slotOf(f))?.code || '';
+// The same fabric-color for every PO color (1645-9900): nothing about it changes with the color.
+const sameForAll = (f) => { const codes = pos.map((p) => codeOfFabric(f, p)); return Boolean(codes[0]) && codes.every((c) => c === codes[0]); };
+// Exactly one contrast fabric changes color (1800 CON 2): it gets one sheet and its colors share markers. When several
+// change together (1845, 1648 and 1811 follow the color), each color sheet holds all of them, as in the team's workbook.
+const contrastChanges = () => colorsOfList(pos).length > 1 && fabricKinds().contrast.filter((f) => !sameForAll(f)).length === 1;
 function autoSheets(mode, cord) {
   const { shell, lining, contrast, cordura } = fabricKinds(cord);
   const onCon = mode === 'con' && contrast.length > 0;   // the interlining goes on the CON sheets
   const sheets = [];
   if (shell.length) sheets.push({ id: 'shell', kind: 'shell', name: 'SHELL', merged: 0, lining: false, rows: shell });
   if (contrast.length) {
-    // POs whose contrast fabrics have the same colors share one sheet.
-    const byColor = new Map();
-    for (const p of pos) {
-      const codes = contrast.map((f) => readFabric(p.color, devRow(f.dev), slotOf(f))?.code || '');
-      const key = codes.join('/');
-      // The sheet is named by the color most of its fabrics have, so changing one fabric does not rename it.
-      const series = codes.filter(Boolean).map((c) => c.slice(0, 2));
-      const times = (s) => series.filter((x) => x === s).length;
-      const main = series.reduce((best, s) => (times(s) > times(best) ? s : best), series[0] || '');
-      if (!byColor.has(key)) byColor.set(key, { main, list: [] });
-      byColor.get(key).list.push(p);
-    }
+    const conRows = onCon ? [...contrast, ...lining] : contrast;
+    const codeOf = codeOfFabric;
+    // A fabric with the same fabric-color for every PO color gets one sheet with all of them (see knowledge/fabric-sheets.md).
+    const same = sameForAll;
+    const sharing = sheetValues.shared !== 'keep' && contrastChanges();   // a job saved with marker work in the old sheets keeps them
+    const shared = sheetValues.shared !== 'keep' && colorsOfList(pos).length > 1 ? conRows.filter(same) : [];
+    const varying = conRows.filter((f) => !shared.includes(f));
+    const splitting = shared.length > 0 && varying.some((f) => contrast.includes(f));
     const used = {};
-    for (const { main, list } of [...byColor.values()].sort((a, b) => a.main.localeCompare(b.main))) {
-      const label = main ? `${main}00` : 'NO COLOR';
-      used[label] = (used[label] || 0) + 1;
-      const name = `CON-${label}${used[label] > 1 ? ` (${used[label]})` : ''}`;
-      sheets.push({ id: `con_${label}_${used[label]}`.replace(/\W/g, ''), kind: 'contrast', name, merged: 0, lining: false, rows: onCon ? [...contrast, ...lining] : contrast, pos: list });
+    // keyed: the fabrics whose colors tell which POs share a sheet; held: the fabrics the sheet has; tag: told apart in the name.
+    const addSheets = (keyed, held, list, tag) => {
+      const byColor = new Map();
+      for (const p of list) {
+        const codes = keyed.map((f) => codeOf(f, p));
+        const key = codes.join('/');
+        // The sheet is named by the color most of its fabrics have, so changing one fabric does not rename it.
+        const series = codes.filter(Boolean).map((c) => c.slice(0, 2));
+        const times = (s) => series.filter((x) => x === s).length;
+        const main = series.reduce((best, s) => (times(s) > times(best) ? s : best), series[0] || '');
+        if (!byColor.has(key)) byColor.set(key, { main, list: [] });
+        byColor.get(key).list.push(p);
+      }
+      for (const { main, list: own } of [...byColor.values()].sort((a, b) => a.main.localeCompare(b.main))) {
+        const label = `${main ? `${main}00` : 'NO COLOR'}${tag}`;
+        used[label] = (used[label] || 0) + 1;
+        const name = `CON-${label}${used[label] > 1 ? ` (${used[label]})` : ''}`;
+        sheets.push({ id: `con_${label}_${used[label]}`.replace(/\W/g, ''), kind: 'contrast', name, merged: 0, lining: false, rows: held, pos: own });
+      }
+    };
+    const tagOf = (rows) => ` (${[...new Set(rows.map((f) => f.dev))].join(' + ')})`;
+    if (sharing) {
+      // A fabric that changes color: one sheet, all PO colors, its fabric-colors share markers (like SHELL).
+      // The others: one sheet, all PO colors, each fabric with its own markers.
+      const own = contrast.filter((f) => !same(f)), rest = conRows.filter((f) => !own.includes(f));
+      if (rest.length) addSheets(rest.filter((f) => contrast.includes(f)), rest, pos, rest.some((f) => contrast.includes(f)) ? tagOf(rest) : ' (interlining)');
+      for (const f of own) sheets.push({ id: `con_share_${f.dev}`.replace(/\W/g, ''), kind: 'contrast', name: `CON-${f.dev} (all colors)`, merged: 0, lining: false,
+        rows: [f], pos: [...pos], share: true });
+    } else if (!splitting) addSheets(contrast, conRows, pos, '');
+    else {
+      addSheets(shared, shared, pos, tagOf(shared));
+      addSheets(varying.filter((f) => contrast.includes(f)), varying, pos, tagOf(varying));
     }
   }
   // One CORDURA sheet for the order, with a column for every Cordura fabric-color; each has its own markers.
@@ -2230,17 +2366,23 @@ function uncoded(list) {
       for (const color of sheetColors(sheet)) {
         const own = (sheet.pos || pos).find((p) => colorKey(p) === color);
         const raw = String(own?.color || '').trim();
-        if (readFabric(raw, col.pick, col.slot)) continue;
+        if (readFabric(raw, col.pick, col.slot) || col.bom) continue;
         if (!found.has(col.slot)) found.set(col.slot, { label: col.label, unread: new Set(), noBom: new Set() });
         found.get(col.slot)[bomColumn(raw) ? 'unread' : 'noBom'].add(color);
       }
     }
   }
   const where = (set) => `PO color ${[...set].map(colorLabel).join(', ')}, ${pcsOfColors([...set]).toLocaleString()} pcs`;
+  // text: the plain sentence (Finish job, the dashboard); the rest is for the card on the screen (issueItem).
+  const colorsOf = (set) => `${[...set].map(colorLabel).join(', ')} (${pcsOfColors([...set]).toLocaleString()} pcs)`;
   return [...found.values()].flatMap(({ label, unread, noBom }) => [
-    ...(unread.size ? [`${label} is not found in the BOM (${where(unread)}), so it would not be in the marker plan. Check the number, or type the code in its box on step 4.`] : []),
-    ...(noBom.size ? [`${label}: no uploaded BOM has this color (${where(noBom)}), so it would not be in the marker plan. Upload that BOM, or type the code in its box on step 4.`] : []),
-  ].map((text) => ({ text, fabric: true })));
+    ...(unread.size ? [{ text: `${label} is not found in the BOM (${where(unread)}), so it would not be in the marker plan. Check the number, or type the code in its box on step 4.`,
+      head: `${label} is not found in the BOM`, why: 'The pattern details use this fabric, but the BOM has no fabric with that number for these PO colors. It would be left out of the marker plan.',
+      facts: [['Fabric', label], ['PO colors', colorsOf(unread)]], todo: 'Check the fabric number in the pattern details (step 3), or type the code in its box on step 4.', go: 4 }] : []),
+    ...(noBom.size ? [{ text: `${label}: no uploaded BOM has this color (${where(noBom)}), so it would not be in the marker plan. Upload that BOM, or type the code in its box on step 4.`,
+      head: `${label}: no BOM for these PO colors`, why: 'None of the uploaded BOMs has these PO colors, so this fabric would be left out of the marker plan.',
+      facts: [['Fabric', label], ['PO colors', colorsOf(noBom)]], todo: 'Upload the BOM that has these colors (step 2), or type the code in its box on step 4.', go: 2 }] : []),
+  ].map((line) => ({ ...line, fabric: true })));
 }
 // Fabrics the BOM has for a PO color that no row of the pattern details leads to: a row was misread or is missing.
 // Counted per article: 1514 with two colors in the BOM and one in the sheets has one left over. A color the user
@@ -2269,13 +2411,19 @@ function unusedBom(list) {
       for (const [code, row] of codes) {
         if (have.has(code)) continue;
         const key = `${dev}-${code}`;
-        if (!found.has(key)) found.set(key, { about: [...String(row.placement || '').split('\n').map((s) => s.trim()).filter(Boolean), String(row.qty).trim()].join(', '), colors: new Set() });
+        if (!found.has(key)) found.set(key, { about: [...String(row.placement || '').split('\n').map((s) => s.trim()).filter(Boolean), String(row.qty).trim()].join(', '),
+          used: String(row.placement || '').split(/[\n,]/).map((s) => s.trim()).filter(Boolean), qty: String(row.qty).trim(), colors: new Set() });
         found.get(key).colors.add(color);
       }
     }
   }
-  return [...found].map(([key, { about, colors }]) => ({ fabric: true,
-    text: `${key} (${about}) is in your BOM but not in any sheet (PO color ${[...colors].map(colorLabel).join(', ')}), so it would not be cut. Check the pattern details in step 3 for a wrong or missing row.` }));
+  return [...found].map(([key, { about, used, qty, colors }]) => ({ fabric: true,
+    text: `${key} (${about}) is in your BOM but not in any sheet (PO color ${[...colors].map(colorLabel).join(', ')}), so it would not be cut. Check the pattern details in step 3 for a wrong or missing row.`,
+    head: `${key} is in the BOM but in no sheet`,
+    why: 'No row of the pattern details leads to this fabric, so it would not be cut. A row may be read wrongly or be missing.',
+    facts: [['Fabric', key], ...(used.length ? [['Used for', used.slice(0, 4).join(', ') + (used.length > 4 ? ` and ${used.length - 4} more` : '')]] : []),
+      ...(qty ? [['BOM quantity', qty]] : []), ['PO colors', [...colors].map(colorLabel).join(', ')]],
+    todo: 'Check the pattern details in step 3 for a wrong or missing row.', go: 3 }));
 }
 const issuesTitle = (issues) => (issues.every((line) => line.fabric) ? 'Check the fabrics of the sheets' : issues.some((line) => line.fabric) ? 'Check the sheets' : 'Check the colors of the sheets');
 
@@ -2287,7 +2435,7 @@ function coverage(list = sheetList()) {
   if (manualMode()) groups.push(...manualFabrics().map(({ label, slot }) => ({ label, slot })));
   else {
     if (kinds.shell.length) groups.push({ label: 'Shell', slot: 'shell' });
-    if (kinds.contrast.length) groups.push({ label: 'Contrast', slot: slotOf(kinds.contrast[0]) });
+    for (const f of kinds.contrast) groups.push({ label: kinds.contrast.length > 1 ? `Contrast ${f.dev}` : 'Contrast', slot: slotOf(f) });
     if (kinds.cordura.length) groups.push({ label: 'Cordura', slot: slotOf(kinds.cordura[0]) });
     if (kinds.lining.length > 1 && patMerge !== 'yes') kinds.lining.forEach((f) => groups.push({ label: `Interlining ${f.code || f.dev}`, slot: slotOf(f) }));
     else if (kinds.lining.length) groups.push({ label: 'Interlining', slot: slotOf(kinds.lining[0]) });
@@ -2303,8 +2451,13 @@ function coverage(list = sheetList()) {
       else if (inside.length > 1) twice.push({ c, names: inside.map((s) => s.name) });
     }
     if (missing.length) lines.push({ text: `${label}: PO color ${missing.map(colorLabel).join(', ')} (${pcsOfColors(missing).toLocaleString()} pcs) ${missing.length === 1 ? 'is' : 'are'} in no sheet, so ${missing.length === 1 ? 'it' : 'they'} would not be cut.`,
-      colors: missing, sheets: holders });
-    for (const { c, names } of twice) lines.push({ text: `${label}: PO color ${colorLabel(c)} is in ${names.length} sheets (${names.join(', ')}), so it would be cut ${names.length} times.`, colors: [c] });
+      head: `${label}: ${missing.length === 1 ? 'a PO color is' : 'PO colors are'} in no sheet`, why: `${missing.length === 1 ? 'It' : 'They'} would not be cut at all.`,
+      facts: [['Fabric', label], ['PO colors', `${missing.map(colorLabel).join(', ')} (${pcsOfColors(missing).toLocaleString()} pcs)`]],
+      todo: holders.length ? 'Add it to a sheet with the button, or on step 4.' : 'Make a sheet for it on step 4.', go: 4, colors: missing, sheets: holders });
+    for (const { c, names } of twice) lines.push({ text: `${label}: PO color ${colorLabel(c)} is in ${names.length} sheets (${names.join(', ')}), so it would be cut ${names.length} times.`,
+      head: `${label}: PO color ${colorLabel(c)} is in ${names.length} sheets`, why: `It would be cut ${names.length} times.`,
+      facts: [['Fabric', label], ['PO color', `${colorLabel(c)} (${pcsOfColors([c]).toLocaleString()} pcs)`], ['In sheets', names.join(', ')]],
+      todo: 'Take it out of all but one sheet on step 4.', go: 4, colors: [c] });
   }
   return [...lines, ...uncoded(list), ...unusedBom(list)];
 }
@@ -2536,8 +2689,21 @@ function colorLine(sheet) {
 function coverageBox(issues) {
   if (!issues.length) return el('div', { className: 'covok', role: 'status', textContent: '✓ Every PO color is in exactly one sheet for each fabric.' });
   return el('div', { className: 'covwarn', role: 'alert' }, el('strong', { textContent: issuesTitle(issues) }),
-    el('ul', {}, ...issues.map((line) => el('li', {}, el('span', { textContent: line.text }),
-      ...(line.sheets || []).slice(0, 3).map((s) => el('button', { type: 'button', className: 'btn small', textContent: `Add to ${s.name}`, onclick: () => addColors(s, line.colors) }))))));
+    el('p', { className: 'cvsum', textContent: issuesSummary(issues) }), el('ul', { className: 'cvlist' }, ...issues.map((line) => issueItem(line, true))));
+}
+
+// One card for each thing to check: what is wrong, why it matters, the facts, and what to do (with a button to the step).
+const issuesSummary = (issues) => `${issues.length === 1 ? '1 thing' : `${issues.length} things`} to check. They are warnings: you can go on, but what they name would be left out or cut twice.`;
+function issueItem(line, canGo) {
+  if (!line.head) return el('li', {}, el('span', { textContent: line.text }));
+  return el('li', { className: 'cvi' },
+    el('b', { className: 'cvhead', textContent: line.head }),
+    el('p', { className: 'cvwhy', textContent: line.why }),
+    el('dl', { className: 'cvfacts' }, ...line.facts.flatMap(([name, value]) => [el('dt', { textContent: name }), el('dd', { textContent: value })])),
+    el('div', { className: 'cvdo' }, el('span', {}, el('b', { textContent: 'What to do: ' }), line.todo),
+      ...(canGo ? [...(line.sheets || []).slice(0, 3).map((s) => el('button', { type: 'button', className: 'btn small', textContent: `Add to ${s.name}`, onclick: () => addColors(s, line.colors) })),
+        ...(line.go && line.go !== 4 ? [el('button', { type: 'button', className: 'btn small', textContent: `Go to step ${line.go}`, onclick: () => goStep(line.go) })] : []),
+        ...(line.action ? [el('button', { type: 'button', className: 'btn small', textContent: line.action[0], onclick: line.action[1] })] : [])] : [])));
 }
 
 function colorsChanged() {
@@ -2695,8 +2861,10 @@ function newSheetForm() {
 
 // The fabrics of one sheet: one box per fabric-color, filled from the BOM. A wrong one is typed over.
 const sheetCols = (sheet) => [...(slotsOf(sheet).includes('shell') ? [{ label: 'Main fabric', slot: 'shell', pick: shellRow, main: true }] : []),
-  ...sheet.rows.filter((r) => sheet.kind !== 'shell' && r.kind !== 'shell').sort((a, b) => a.dev.localeCompare(b.dev))
-    .map((r) => ({ label: r.kind === 'lining' && r.code ? `${r.name} · ${r.code}` : r.name, slot: slotOf(r), pick: devRow(r.dev), main: false }))];
+  ...sheet.rows.filter((r) => sheet.kind !== 'shell' && r.kind !== 'shell')
+    .filter((r) => !r.fromBom || (sheet.pos || pos).some((p) => readFabric(p.color, devRow(r.dev), slotOf(r))))   // from the BOM: only where it is used
+    .sort((a, b) => a.dev.localeCompare(b.dev))
+    .map((r) => ({ label: r.kind === 'lining' && r.code ? `${r.name} · ${r.code}` : r.name, slot: slotOf(r), pick: devRow(r.dev), main: false, bom: Boolean(r.fromBom) }))];
 function sheetFabricBoxes(sheet) {
   const cols = sheetCols(sheet);
   const list = sheet.pos || pos;
@@ -2706,6 +2874,7 @@ function sheetFabricBoxes(sheet) {
     for (const color of colors) {
       const read = readFabric(color, col.pick, col.slot);
       const value = read ? `${read.dev}-${read.code}` : '';
+      if (!value && col.bom) continue;
       if (!found.has(value)) found.set(value, []);
       found.get(value).push(color);
     }
@@ -3923,13 +4092,13 @@ const sheetKpis = (sheet) => inSheet(sheet, () => {
   const [tone, kind] = sheetTone(sheet);
   let fcs = [];
   try { fcs = boms.length ? fabricColors() : []; } catch { fcs = []; }
-  const sizes = [...new Set(list.flatMap((p) => Object.keys(p.sizes)))].map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  const sizes = inOrder([...new Set(list.flatMap((p) => Object.keys(p.sizes)))].map(Number).filter(Number.isFinite));
   const qmax = Math.max(0, ...fcs.map((fc) => fc.qty || 0));
   return el('div', { className: 'kpis sheetkpis' },
     kpi(kind === 'Interlining' ? 'layers' : 'step4', tone === 'gray' ? 'green' : tone, 'Fabric', kind, sheet.merged ? `${sheet.merged} interlining rows merged` : 'this sheet'),
     kpi('pieces', 'blue', 'Pieces to cut', pcs.toLocaleString(), `${list.length} PO${list.length === 1 ? '' : 's'}`),
     kpi('palette', 'purple', 'Fabric-colors', fcs.length || '–', fcs.map((fc) => fc.name).join(' · ').slice(0, 60)),
-    kpi('sizes', 'amber', 'Sizes', sizes.length, sizes.length ? `size ${sizes[0]} to ${sizes[sizes.length - 1]}${qmax ? ` · Qty up to ${qmax} m` : ''}` : ''));
+    kpi('sizes', 'amber', 'Sizes', sizes.length, sizes.length ? `size ${sizeName(sizes[0])} to ${sizeName(sizes[sizes.length - 1])}${qmax ? ` · Qty up to ${qmax} m` : ''}` : ''));
 });
 function sheetNav(sheets, current) {
   return el('div', { className: 'sheettabs sheetnav' }, el('div', { className: 'tabbar', role: 'group', 'aria-label': 'Sheets' },
@@ -4092,7 +4261,7 @@ function readSheetForExcel(root, title, subtitle) {
 // The marker plan as data, for the Excel download of a SHELL sheet: the server writes it in the layout of the
 // team's manual marker sheet, with formulas (see marker_xlsx.py).
 function markerData() {
-  const sizes = groups()[0].sizes;
+  const sizes = sheetSizes();
   const fcs = fabricColors();
   const lay = markerLayout();
   const typed = (k) => plan()[k] || '';
@@ -4119,7 +4288,8 @@ function markerData() {
     custom: lay.cols.map((c) => ({ id: c.id, title: c.title })),
     hidden_columns: lay.hideCols,
     fills,
-    pos: groups()[0].rows.filter((p) => sheetPos().includes(p)).map((p) => ({ contract: p.contract || '', color: p.color || '', qty: sizes.map((s) => p.sizes[s] || '') })),
+    sizeNames: sizes.map(sizeName),
+    pos: groups()[0].rows.filter((p) => sheetPos().includes(p) && (!fcs.length || fcs.some((f) => f.contracts.includes(p.contract)))).map((p) => ({ contract: p.contract || '', color: p.color || '', qty: sizes.map((s) => p.sizes[s] || '') })),
   };
 }
 // The PO, BOM and pattern details as sheets for the Excel file: only the original screenshots, pasted as
@@ -4414,24 +4584,24 @@ const CHART_TONES = ['#6366f1', '#3b82c4', '#8b5cc7', '#d98a1c', '#d4537e', '#1d
 // Pieces by size, one stacked bar per size, one color per PO.
 function renderChart() {
   const rows = [...pos].sort(byContract);
-  const sizes = [...new Set(rows.flatMap((p) => Object.keys(p.sizes)))]
-    .filter((sz) => rows.some((p) => Number(p.sizes[sz]) > 0)).sort((a, b) => Number(a) - Number(b) || String(a).localeCompare(String(b)));
+  const sizes = inOrder([...new Set(rows.flatMap((p) => Object.keys(p.sizes)))]
+    .filter((sz) => rows.some((p) => Number(p.sizes[sz]) > 0)));
   $('sizeChart').hidden = !sizes.length;
   if (!sizes.length) return;
   const totals = sizes.map((sz) => rows.reduce((n, p) => n + (Number(p.sizes[sz]) || 0), 0));
   const max = Math.max(...totals), top = sizes[totals.indexOf(max)];
   const all = totals.reduce((a, b) => a + b, 0);
-  $('chartSub').textContent = `${all.toLocaleString()} pieces · most in size ${top} (${max.toLocaleString()})`;
+  $('chartSub').textContent = `${all.toLocaleString()} pieces · most in size ${sizeName(top)} (${max.toLocaleString()})`;
   $('chartLegend').replaceChildren(...rows.map((p, i) => el('span', { className: 'lg' },
     el('i', { style: `background:${CHART_TONES[i % CHART_TONES.length]}` }), el('span', { textContent: p.contract || p.name || `PO ${i + 1}` }))));
   $('chartBars').replaceChildren(...sizes.map((sz, j) => {
     const stack = el('div', { className: 'stack', style: `height:${Math.max(2, totals[j] / max * 100)}%` },
       ...rows.map((p, i) => {
         const q = Number(p.sizes[sz]) || 0;
-        return q ? el('span', { style: `flex:${q};background:${CHART_TONES[i % CHART_TONES.length]}`, title: `${p.contract} · size ${sz}: ${q.toLocaleString()}` }) : '';
+        return q ? el('span', { style: `flex:${q};background:${CHART_TONES[i % CHART_TONES.length]}`, title: `${p.contract} · size ${sizeName(sz)}: ${q.toLocaleString()}` }) : '';
       }));
     return el('div', { className: `col${sz === top ? ' top' : ''}` },
-      el('div', { className: 'track' }, el('span', { className: 'cv', textContent: totals[j].toLocaleString() }), stack), el('span', { className: 'cx', textContent: sz }));
+      el('div', { className: 'track' }, el('span', { className: 'cv', textContent: totals[j].toLocaleString() }), stack), el('span', { className: 'cx', textContent: sizeName(sz) }));
   }));
 }
 // The KPI rows of steps 2, 3 and 4.

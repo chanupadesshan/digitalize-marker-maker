@@ -72,3 +72,11 @@ The software uses MARKER LENGTH + 1 for every row.
 MAKER FABRIC = TOTL PLIS × MARKER LENGTH ÷ 100 and USED FABRIC = TOTL PLIS × LAYER LENGTH ÷ 100. Marker
 lengths are typed like 397.1. Some rows in the Excel use + 2 for the layer length, but **the rule (user,
 2026-12-14) is: LAYER LENGTH is always MARKER LENGTH + 1.**
+
+## The warning "Check the fabrics of the sheets" (user asked, 2026-12-21)
+Shown on step 4 (and on top of a sheet tab). It was a list of long sentences; now each thing is a card: a short heading,
+one sentence on why it matters, the facts (fabric, what it is used for, BOM quantity, PO colors with pieces) and **What to
+do**, with a button to the step where it is fixed (step 2 BOM, step 3 pattern details; step 4 is the page itself). The
+kinds: a fabric of the pattern details not found in the BOM, or in no uploaded BOM; a fabric of the BOM that no sheet
+uses (a wrong or missing pattern details row); a PO color in no sheet (Add to sheet buttons); a PO color in two sheets.
+The plain one-line sentences are kept for the Finish job list and the dashboard.

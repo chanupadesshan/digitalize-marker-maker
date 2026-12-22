@@ -42,9 +42,22 @@ found in a BOM; the pattern details read and the questions answered). The log sa
 it On again asks for approval on the jobs that passed that way. The PO table is always checked.
 
 In **Auto**, a PO is ticked by itself only when Gemini and the table agree on every line, the sizes add up to the
-total printed on the PO, and there is no warning. The others wait for the person. When anything was ticked this way, the
+total printed on the PO, and there is no warning. **Auto stops at the first PO that has an issue** (user asked,
+2026-12-21) and says why at the bottom ("Auto stopped: ..."); when the person has dealt with it and pressed Enter, Auto
+goes on with the next PO in order. (Before, it skipped the POs with an issue and came back to them after the rest.) When anything was ticked this way, the
 table is approved only after **Confirm table** on the last page. Auto trusts two AI readings: a number both read wrong,
 with the total still matching, would pass without being seen.
+
+**The red number on the Check PO screen is a button** (user asked, 2026-12-21). Where Gemini's reading differs from the
+table, the Gemini column shows Gemini's number in red. One click puts it in the line, also while the boxes are locked (the
+click is the choice; Auto then does not tick that PO). A "not found" warning goes away as soon as the number is filled in.
+
+**Tech pack is not needed** (user, 2026-12-21). Some POs (Blåkläder) print `teckpack:` with no number. The marker plan
+uses the contract, the color and the sizes; the tech pack only appears in the top line of the table, so a blank one is
+no warning and does not stop Auto. Different tech pack numbers on POs of one job are still reported. Model, quality,
+color, contract and the total are still needed. The PO reader is told that an empty line stays empty: in a real job the
+reader once moved every number up a line when the tech pack was blank (tech pack 1751, model 1832, quality = the color),
+which left the color out. That is why the prompt says each number belongs to its own label.
 
 **Hint button** (user asked, 2026-12-19). In the top bar, floating at the bottom right of each marker sheet tab, and in
 the corner of the questions on a sheet (Auto plan, sheet done, Finish job). It was first built to point at the next step
@@ -80,3 +93,32 @@ marker sheets), limited to one PO: a second screenshot or a second row is refuse
 Pressing **Single PO** or **Multiple POs** on the Create job page always starts a new, empty job, with no question.
 The job that was open is removed completely (POs, BOMs, pattern details, sheets, marker plans), however many POs it had.
 A reload, or leaving for another page and coming back from the sidebar, keeps the job.
+
+**Warnings on the PO tab (step 1)** (user asked, 2026-12-21): the "Needs your attention" box uses the same cards as the
+fabric warning on step 4 (see `knowledge/marker-plan.md`): a heading with the PO, one sentence on why, the facts (for
+example: sizes add up to 967, the PO says 966, difference 1) and **What to do**, with a **Check the POs** button. Kinds:
+a number not found (contract, color, model, quality), the PO total not read, sizes not adding up to the total, no sizes
+read, a size that could not be read, a PO uploaded twice, Gemini reading a line differently, and POs of one job with
+different model or quality numbers.
+
+## A size keeps its full name (user, 2026-12-22)
+
+Not only C and D: whatever a PO prints as the size must be kept in full (C48, D88, C152, 48L, 32/34, XL). The marker plan
+still counts sizes under a number (`sizes`), and the full name is kept beside it (`sizeNames`: {"48": "C48"}); every place
+that names a size shows the full name (PO table, Check PO, sheets, formulas, chart, Excel). Numbers used: the number itself
+with or without letters in front; with letters behind, number x 100 + the letter's place (48L = 4812); 32/34 = 32034; letter
+sizes (XS, S, M, XL, 4XL, one size) from 900000, in wearing order. Two names with one number (C48 and D48) are warned about.
+The standard sizes 44-64 are only shown for an order that uses one of them. POs read before this show numbers only: upload
+them again.
+
+Column order (user, 2026-12-22): by the letter in front, in the English alphabet, then by the number: all C sizes first
+(C44..C64, C146..C156), then all D sizes (D84..D124). This is not the order the POs print them in. A size with something
+behind its number stands right after that number (48, 48L, 50); letter sizes (S, M, XL) come last, smallest first. POs
+read before this have no letters and are shown by number.
+
+A marker sheet (on screen and in Excel) only has ratio columns for the sizes it cuts (user, 2026-12-22): sizes one of its
+fabric-colors has an order for, plus any size a marker row has a ratio in. No empty size columns.
+
+The PO table is the same: only the sizes the POs have (user, 2026-12-22). The standard sizes 44-64 are shown only while
+the table is being edited (to type a missing quantity) or when no PO has any size yet. This replaces "the standard sizes
+are only shown for an order that uses one of them" above.

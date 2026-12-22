@@ -4,6 +4,7 @@
 
 export interface SecondRead { contract: string; color: string; statedTotal: number | null; sizes: Record<string, number>; inPicture: number; boxes?: Record<string, number[]>; /* left, top, width, height in percent of the picture */ }
 export interface CheckPo {
+  sizeNames?: Record<string, string>;   // the full printed name of a size: C48, XL
   id: number; contract: string; color: string; statedTotal: number | null; sizes: Record<string, number>;
   image: string; picture?: string; name: string; checked?: string; second?: SecondRead; auto?: boolean;   // auto: ticked without a person pressing Enter
 }
@@ -27,7 +28,33 @@ const total = (po: CheckPo) => Object.values(po.sizes).reduce((sum, q) => sum + 
 
 // The POs read from one picture are read again together.
 const source = (po: CheckPo) => po.picture || `po${po.id}`;
-const bySize = (a: string, b: string) => Number(a) - Number(b);
+// Where a size stands among the others, by its printed name: C46, C48, 48L, C50, ... then 32/34 by 32, then XS, S, M, XL.
+export function sizeRank(code: string | number, name: string) {
+  const number = Number(code);
+  if (number >= 900000) return number;   // a letter size: numbered in wearing order, after every numbered size
+  const m = name.match(/(\d+)(?:\D*?(\d+)|([A-Z]+))?$/);
+  if (!m) return number;
+  return Number(m[1]) + (m[2] ? Number(m[2]) / 1000 : m[3] ? (m[3].charCodeAt(0) - 64) / 100 : 0);
+}
+
+// Columns go by the letter in front, in the alphabet (every C before every D), then by the number. A size with no
+// letter in front (48L, an empty standard column) takes the letter of the size nearest to it. Letter sizes (S, M, XL)
+// come after them all, in wearing order.
+export function sortSizes<T extends string | number>(sizes: T[], name: (size: T) => string): T[] {
+  const letter = (size: T) => name(size).match(/^[A-Z]*/)![0];
+  const rank = (size: T) => sizeRank(size, name(size));
+  const lettered = sizes.filter((size) => Number(size) < 900000 && letter(size));
+  const key = (size: T): [string, number] => {
+    const at = rank(size);
+    if (Number(size) >= 900000) return ['~', at];
+    if (letter(size) || !lettered.length) return [letter(size), at];
+    return [letter(lettered.reduce((a, b) => (Math.abs(rank(b) - at) < Math.abs(rank(a) - at) ? b : a))), at];
+  };
+  return [...sizes].sort((a, b) => {
+    const [x, i] = key(a), [y, j] = key(b);
+    return x < y ? -1 : x > y ? 1 : i - j;
+  });
+}
 
 // Where the second reading is not what the table has: one entry per line, by its row ('contract', 'color', a size),
 // and 'total' or 'count', which have no row. Empty: they agree, or there is no second reading yet.
@@ -38,8 +65,8 @@ export function differences(po: CheckPo, list: CheckPo[]) {
   if (s.inPicture !== inTable) out.push({ key: 'count', text: `${s.inPicture} POs in this picture (the table has ${inTable})` });
   if (s.contract !== po.contract) out.push({ key: 'contract', text: `contract ${s.contract || 'not found'}` });
   if (s.color !== po.color) out.push({ key: 'color', text: `color ${s.color || 'not found'}` });
-  for (const size of [...new Set([...Object.keys(po.sizes), ...Object.keys(s.sizes)])].sort(bySize)) {
-    if ((Number(po.sizes[size]) || 0) !== (Number(s.sizes[size]) || 0)) out.push({ key: size, text: `size ${size}: ${s.sizes[size] ?? 'none'}` });
+  for (const size of inOrder(po, [...new Set([...Object.keys(po.sizes), ...Object.keys(s.sizes)])])) {
+    if ((Number(po.sizes[size]) || 0) !== (Number(s.sizes[size]) || 0)) out.push({ key: size, text: `size ${sizeName(po, size)}: ${s.sizes[size] ?? 'none'}` });
   }
   if (s.statedTotal !== po.statedTotal) out.push({ key: 'total', text: `PO total ${s.statedTotal ?? 'not found'}` });
   return out;
@@ -68,7 +95,6 @@ let replay = 0;                                  // the timer while a comparison
 let auto = false;                                // PO check set to Auto on the Settings page
 let autoTimer = 0;                               // the short look before Auto ticks the PO shown
 const opened = new Set<CheckPo>();               // Edit was pressed on these: the person confirms them
-let byItself = true;                             // the PO shown was not picked by the person
 
 const dialog = () => document.getElementById('checkDlg') as HTMLDialogElement;
 const part = (name: string): any => dialog().querySelector(`.${name}`);
@@ -84,7 +110,6 @@ export function openPoCheck(to: Host) {
   failed.clear();   // tried again each time the screen is opened
   replayed.clear();
   opened.clear();
-  byItself = true;
   drawn = null;
   // Read before there were boxes on the picture: read once more.
   for (const po of order) if (po.second && !po.second.boxes && po.image) delete po.second;
@@ -103,12 +128,10 @@ export function openPoCheck(to: Host) {
 // What Auto may tick: Gemini agrees on every line, the sizes add up to the printed total, and nothing is warned about.
 const bothAgree = (po: CheckPo) => Boolean(po.image && po.second && po.contract && po.color) && po.statedTotal === total(po)
   && !differences(po, host.list()).length && !host.problems(po).length && !opened.has(po);
-const mayAgree = (po: CheckPo) => bothAgree(po) || (!po.second && busy.has(source(po)));
 
-// The next PO to show. In Auto those it can tick come first, so that the ones left for the person are together.
+// The next PO to show: the next one not checked yet, in order.
 function following() {
-  const turn = order.map((_, i) => (at + 1 + i) % order.length).filter((i) => !isChecked(order[i]));
-  return (auto ? turn.find((i) => mayAgree(order[i])) : undefined) ?? turn[0];
+  return order.map((_, i) => (at + 1 + i) % order.length).find((i) => !isChecked(order[i]));
 }
 
 function tick(po: CheckPo) {
@@ -117,7 +140,6 @@ function tick(po: CheckPo) {
   const next = following();
   if (next === undefined) return finished();
   at = next;
-  byItself = true;
   draw();
 }
 
@@ -128,14 +150,11 @@ function autoStep() {
   const po = order[at];
   if (!auto || !po || replay || editable || !dialog().open || isChecked(po) || (!po.second && busy.has(source(po)))) return;
   if (!bothAgree(po)) {
-    // This one is for the person: first the others that can be ticked, unless it was they who came here.
-    const other = byItself && !opened.has(po) ? following() : undefined;
-    if (other !== undefined && other !== at && mayAgree(order[other])) {
-      part('pckeys').textContent = 'Auto: this one is for you. It comes back after the others.';
-      autoTimer = window.setTimeout(() => { autoTimer = 0; at = other; draw(); }, 900);
-      return;
-    }
-    part('pckeys').textContent = 'Auto stopped: this PO needs you. Press Enter when it is right.';
+    // Auto stops at the first PO with an issue, and goes on from here when the person has dealt with it.
+    const lines = differences(po, host.list()).filter((d) => d.key !== 'total' && d.key !== 'count').length;
+    const why = host.problems(po)[0]?.replace(/\.$/, '') || (!po.image ? 'there is no screenshot to compare' : !po.second ? 'Gemini could not check it'
+      : lines ? `Gemini reads ${lines === 1 ? 'a line' : `${lines} lines`} differently` : opened.has(po) ? 'you changed it' : 'check it');
+    part('pckeys').textContent = `Auto stopped: ${why}. Deal with it and press Enter: Auto then goes on.`;
     return;
   }
   part('pcnext').textContent = 'Auto: ticking…';
@@ -214,7 +233,7 @@ function update() {
   part('pcchips').replaceChildren(...order.map((po, i) => el('button', {
     type: 'button', className: `pcchip ${needsLook(po) ? 'bad' : 'ok'}${isChecked(po) ? ' done' : ''}${i === at ? ' on' : ''}${!po.second && busy.has(source(po)) ? ' reading' : ''}`,
     title: isChecked(po) ? 'Checked' : host.problems(po).join('\n') || 'Not checked yet',
-    onclick: () => { at = i; byItself = false; draw(); },
+    onclick: () => { at = i; draw(); },
   }, `${isChecked(po) ? '✓ ' : ''}${po.contract || po.name}`)));
   part('pcchips').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const po = order[at], status = part('pcstatus');
@@ -260,8 +279,14 @@ function compare(po: CheckPo) {
     if (!po.second) { cell.replaceChildren(waiting ? '…' : ''); continue; }
     if (!differs) { cell.replaceChildren('✓'); continue; }
     const theirs = key === 'contract' ? po.second.contract : key === 'color' ? po.second.color : String(po.second.sizes[key] ?? '');
-    cell.replaceChildren(el('button', { type: 'button', className: 'pcuse', tabIndex: -1, disabled: !editable, title: `Gemini reads ${theirs || 'nothing here'}. ${editable ? 'Click to use it.' : 'Press Edit to change.'}`,
-      onclick: () => { input.value = theirs; input.dispatchEvent(new Event('input')); input.focus(); } }, theirs || 'none'));
+    // The red number is Gemini's: a click puts it in the line, also while the boxes are locked (the click is the choice).
+    cell.replaceChildren(el('button', { type: 'button', className: 'pcuse', tabIndex: -1, title: `Gemini reads ${theirs || 'nothing here'}. Click to use it.`,
+      onclick: () => {
+        opened.add(po);   // a person changed it, so Auto does not tick it
+        input.value = theirs;
+        input.dispatchEvent(new Event('input'));
+        if (editable) input.focus();
+      } }, theirs || 'none'));
   }
   for (const mark of boxes()) mark.classList.toggle('bad', diffs.some((d) => d.key === mark.dataset.key));
   const line = part('pcsecond'), lines = diffs.filter((d) => d.key !== 'total' && d.key !== 'count').length;
@@ -272,7 +297,7 @@ function compare(po: CheckPo) {
     const whole = diffs.filter((d) => d.key === 'total' || d.key === 'count').map((d) => `Gemini reads ${d.text}.`);
     if (!diffs.length) card('ok', '✓', 'Gemini agrees', [`All ${rows} lines are the same.`], again);
     else card('bad', '!', lines ? `${lines} line${lines === 1 ? ' is' : 's are'} different` : 'Gemini does not agree',
-      [...(lines ? [`Check the red one${lines === 1 ? '' : 's'}${editable ? '' : '. Press Edit if Gemini is right'}.`] : []), ...whole], again);
+      [...(lines ? [`Check the red one${lines === 1 ? '' : 's'}. Click ${lines === 1 ? 'it' : 'one'} to use Gemini's number${editable ? '' : ', or press Edit to type your own'}.`] : []), ...whole], again);
   } else if (waiting) {
     card('wait', '', 'Gemini is reading this PO', ['Then both readings are compared.']).classList.add('spin');
   } else {
@@ -291,7 +316,7 @@ function comparing() {
   const rows = [...dialog().querySelectorAll<HTMLElement>('.pcrow')];
   const reached = rows.filter((row) => !row.classList.contains('unchecked')).length;
   const row = rows[Math.max(1, reached) - 1], key = row.dataset.key!;
-  const name = key === 'contract' ? 'Contract' : key === 'color' ? 'Color' : `Size ${key}`;
+  const name = key === 'contract' ? 'Contract' : key === 'color' ? 'Color' : `Size ${drawn ? sizeName(drawn, key) : key}`;
   const badge = card('wait', `${Math.round((reached / rows.length) * 100)}%`, `Comparing ${Math.max(1, reached)} of ${rows.length}`, [`${name}: ${row.querySelector('input')!.value || 'none'}`]);
   badge.style.setProperty('--done', `${(reached / rows.length) * 100}%`);
   part('pcnext').textContent = 'Comparing… (Enter to skip)';
@@ -414,7 +439,23 @@ const field = (label: string, key: string, name: string, value: string | number,
   row.dataset.key = key;
   return row;
 };
-const sizeField = (po: CheckPo, size: string) => field(size, size, `Quantity of size ${size}`, po.sizes[size] ?? '', (v) => {
+const sizeName = (po: CheckPo, size: string) => po.sizeNames?.[size] || (po.second as any)?.sizeNames?.[size] || size;
+const inOrder = (po: CheckPo, sizes: string[]) => sortSizes(sizes, (size) => sizeName(po, size));
+// The number a typed size name is counted under: the same rules as size_of in parse_po.py.
+const WORD_SIZES = ['ONE SIZE', 'ONESIZE', 'XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL', '6XL', '7XL', '8XL'];
+function sizeOf(text: string): [string, string] | null {
+  const name = text.trim().replace(/^[\s\-–—_~.*]+|[\s.]+$/g, '').toUpperCase();
+  const word = WORD_SIZES.indexOf(name), short = name.replace(/ /g, '');
+  if (word >= 0) return [String(900000 + word), name];
+  let m = name.match(/^[A-Z]{0,4}\s?(\d{1,4})$/);
+  if (m) return [String(Number(m[1])), short];
+  m = name.match(/^[A-Z]{0,4}\s?(\d{1,3})\s?([A-Z])[A-Z]{0,2}$/);
+  if (m) return [String(Number(m[1]) * 100 + m[2].charCodeAt(0) - 64), short];
+  m = name.match(/^[A-Z]?\s?(\d{1,3})\s?[/X-]\s?[A-Z]?\s?(\d{1,3})$/);
+  if (m) return [String(Number(m[1]) * 1000 + Number(m[2])), short];
+  return null;
+}
+const sizeField = (po: CheckPo, size: string) => field(sizeName(po, size), size, `Quantity of size ${sizeName(po, size)}`, po.sizes[size] ?? '', (v) => {
   if (v === '') delete po.sizes[size];
   else po.sizes[size] = Number(v.replace(/\D/g, '')) || 0;
 });
@@ -465,30 +506,35 @@ function draw() {
   if (po !== drawn) current = '';
   drawn = po;
   // With the sizes only the second reading has, so that a size the first one missed gets its line.
-  const sizes = [...new Set([...Object.keys(po.sizes), ...Object.keys(po.second?.sizes || {})])].sort(bySize);
+  const sizes = inOrder(po, [...new Set([...Object.keys(po.sizes), ...Object.keys(po.second?.sizes || {})])]);
   seen.clear();
   const rows = el('div', { className: 'pcrows' },
     field('Contract', 'contract', 'Contract number', po.contract, (v) => { po.contract = v; }),
     field('Color', 'color', 'Color ID', po.color, (v) => { po.color = v; }),
     el('div', { className: 'pchead' }, el('span', { textContent: 'Size' }), el('span', { textContent: 'Quantity' }), el('span', { textContent: po.image ? 'Gemini' : '' })),
     ...sizes.map((size) => sizeField(po, size)));
-  const newSize = el('input', { placeholder: 'Size', inputMode: 'numeric', autocomplete: 'off' });
+  const newSize = el('input', { placeholder: 'Size', autocomplete: 'off' });
   newSize.setAttribute('aria-label', 'Size that is missing');
   const add = () => {
-    const size = String(Number(newSize.value.replace(/\D/g, '')) || '');
-    if (!size) return newSize.focus();
-    let row = [...rows.querySelectorAll('.pcrow')].find((r: any) => r.firstChild.textContent === size) as any;
+    const typed = sizeOf(newSize.value);
+    if (!typed) return newSize.focus();
+    // A bare number that the PO already prints with a letter (48 for C48) means that size.
+    const [size, full] = typed;
+    if (!po.sizeNames?.[size]) (po.sizeNames ||= {})[size] = full;
+    let row = [...rows.querySelectorAll('.pcrow')].find((r: any) => r.dataset.key === size) as any;
     if (!row) {
       row = sizeField(po, size);
       // In its place among the others, which go from small to large.
-      const after = [...rows.querySelectorAll('.pchead ~ .pcrow')].find((r: any) => Number(r.firstChild.textContent) > Number(size));
+      const shown = [...rows.querySelectorAll('.pchead ~ .pcrow')].filter((r: any) => /^\d+$/.test(r.dataset.key)) as any[];
+    const all = inOrder(po, [...shown.map((r) => r.dataset.key as string), size]);
+    const after = shown.find((r) => r.dataset.key === all[all.indexOf(size) + 1]);
       rows.insertBefore(row, after || null);
     }
     newSize.value = '';
     row.querySelector('input').focus();
   };
   newSize.onkeydown = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); add(); } };
-  const go = (step: number) => { at = (at + step + order.length) % order.length; byItself = false; draw(); };
+  const go = (step: number) => { at = (at + step + order.length) % order.length; draw(); };
   dialog().replaceChildren(...top(),
     el('div', { className: 'pcbody' }, picture(po),
       el('div', { className: 'pcside' }, el('div', { className: 'pcsecond' }), el('div', { className: 'pcstatus' }), el('div', { className: 'pcedit' }), rows,
@@ -556,7 +602,7 @@ function finished() {
   const byAuto = here.filter((po) => po.auto).length;
   if (!blocking.length && !warned.length && !byAuto && !host.approved()) host.approve();
   const done = host.approved(), confirm = !done && !blocking.length && !warned.length;
-  const open = (po: CheckPo) => { at = order.indexOf(po); byItself = false; draw(); };
+  const open = (po: CheckPo) => { at = order.indexOf(po); draw(); };
   const gemini = (po: CheckPo) => !po.image ? 'no screenshot' : !po.second ? (busy.has(source(po)) ? 'reading…' : 'not read')
     : differences(po, list).length ? 'differed, you confirmed' : po.auto ? '✓ same (auto)' : '✓ same';
   const cell = (text: string | number, className = '') => el('td', { className, textContent: String(text) });
