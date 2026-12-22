@@ -1253,6 +1253,7 @@ body.sheetbody .donebar span { margin-right: auto; font-weight: 600; }
 
   /* The Hint button and what it shows (guide.ts): everything but the next thing to do is blurred */
   .hintbtn { display: flex; flex: none; align-items: center; gap: 6px; padding: 5px 14px 5px 11px; border: 1px solid #f0b84a; border-radius: 99px; background: #fff7e6; color: #8a5a00; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .hintbtn[hidden] { display: none; }
   .hintbtn:hover { background: #ffedc2; }
   .hintbtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .hintfab { position: fixed; right: 18px; bottom: 16px; z-index: 40; padding: 10px 18px 10px 14px; font-size: 13px; box-shadow: 0 8px 22px rgba(31, 36, 64, .22); }

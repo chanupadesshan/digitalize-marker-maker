@@ -115,11 +115,6 @@ const LISTS: Record<string, Entry[]> = {
     ['#logTable', 'User activity', 'What each user did, newest first.'],
     ['.logpager', 'Pages', 'Newer and Older move through the list.'],
   ],
-  guide: [
-    ['#page-guide .pagehead a.btn', 'Create job', 'Start a new job.'],
-    ['.gtoc', 'Contents', 'Press a title to jump to that part.'],
-    [(d) => d.querySelector('.gshot button'), 'Screenshots', 'Press a screenshot to see it bigger.'],
-  ],
   settings: [
     ['#settingsTabs', 'The lists', 'Countries and factories, Table lengths, and Checking. Press a name to open it.'],
     ['#addCountry', 'Add country', 'Add a new country. Its factories are added in the list below.'],

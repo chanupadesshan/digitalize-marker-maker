@@ -42,6 +42,7 @@ function route() {
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   q('#crumbPage').textContent = TITLES[page];
+  q('#hintBtn').hidden = page === 'guide';   // the guide is the help itself
   document.title = `${TITLES[page]} - MarkerPlan`;
   if (page === 'create') showCreate();
   if (page === 'users' && myRole) loadUsers(myId);
