@@ -28,3 +28,4 @@ desktop.ini
 
 # Local Claude settings
 .claude/settings.local.json
+.github
