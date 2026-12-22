@@ -1,0 +1,46 @@
+name: Check the app
+
+# Builds the app and starts it on every push to main and on every pull request, so a change that breaks it is seen.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:        # or start it by hand: Actions tab, "Run workflow"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      POSTGRES_PASSWORD: ci-only-password   # a throwaway database that is gone when the job ends
+      MARKERPLAN_DATA_DIR: ./ci-data
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Empty settings file (the real one, with the API key, is never committed)
+        run: touch backend/.env
+
+      - name: Build (includes the TypeScript check)
+        run: docker compose build
+
+      - name: Start the app and its database
+        run: docker compose up -d
+
+      - name: Check that the login page and the API answer
+        run: |
+          for i in $(seq 30); do
+            page=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5173/login.html || true)
+            api=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5173/api/jobs || true)
+            # 401: the API is up and refuses a visitor who has not signed in
+            if [ "$page" = 200 ] && [ "$api" = 401 ]; then echo "The app is up."; exit 0; fi
+            sleep 2
+          done
+          echo "login page: $page (expected 200), /api/jobs: $api (expected 401)"
+          exit 1
+
+      - name: Show the logs if something failed
+        if: failure()
+        run: docker compose logs
