@@ -37,6 +37,7 @@
   <div class="crumbs"><span>MarkerPlan</span><span class="crumbsep" aria-hidden="true">/</span><b id="crumbPage">Dashboard</b></div>
   <div class="spacer"></div>
   <button type="button" id="hintBtn" class="hintbtn" title="Show me what I can use on this page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg><span>Hint</span></button>
+  <button type="button" id="chatBtn" class="chatbtn" hidden aria-expanded="false" aria-controls="chatPane" title="Ask a question about your jobs or the app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg><span>Ask</span></button>
   <div class="topuser"><span class="avatar" id="avatar">AD</span><span id="whoami">Admin</span></div>
 </header>
 
@@ -333,7 +334,7 @@
 </dialog>
 
 <div class="page" id="page-spend" hidden>
-  <section class="pagehead"><div><div class="eyebrow">Administration</div><h1>AI spend</h1><p>What it cost, in US dollars, to read each user's PO, BOM and pattern details screenshots with AI.</p></div>
+  <section class="pagehead"><div><div class="eyebrow">Administration</div><h1>AI spend</h1><p>What it cost, in US dollars, for each user: reading PO, BOM and pattern details screenshots with AI, and the chat.</p></div>
     <button type="button" class="btn primary" id="spendRefresh">Refresh</button></section>
   <div class="logfilters spendfilters">
     <select id="spendPeriod" aria-label="Period"><option value="month">This month</option><option value="last-month">Last month</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="all">All time</option></select>
@@ -345,10 +346,10 @@
     <div class="spendtile"><span>Average per screenshot</span><b id="spendAvg">&ndash;</b></div>
   </div>
   <section class="dcard"><div class="dhead"><div><h3>Spend by user</h3><p>The longest bar spent the most.</p></div>
-    <div class="spendlegend"><span><i class="sp-po"></i>PO</span><span><i class="sp-bom"></i>BOM</span><span><i class="sp-pattern"></i>Pattern details</span></div></div>
+    <div class="spendlegend"><span><i class="sp-po"></i>PO</span><span><i class="sp-bom"></i>BOM</span><span><i class="sp-pattern"></i>Pattern details</span><span><i class="sp-chat"></i>Chat</span></div></div>
     <div id="spendBars" class="spendbars"></div></section>
-  <section class="dcard" style="margin-top:18px"><div class="dhead"><div><h3>Details</h3><p>Dollars for each type, with the number of screenshots under it.</p></div></div>
-    <div class="logscroll" style="padding-bottom:20px"><table class="dtable" id="spendTable"><thead><tr><th>User</th><th>PO</th><th>BOM</th><th>Pattern details</th><th>Total</th></tr></thead><tbody></tbody></table></div></section>
+  <section class="dcard" style="margin-top:18px"><div class="dhead"><div><h3>Details</h3><p>Dollars for each type, with the number of screenshots or questions under it.</p></div></div>
+    <div class="logscroll" style="padding-bottom:20px"><table class="dtable" id="spendTable"><thead><tr><th>User</th><th>PO</th><th>BOM</th><th>Pattern details</th><th>Chat</th><th>Total</th></tr></thead><tbody></tbody></table></div></section>
 </div>
 
 <div class="page" id="page-logs" hidden>
@@ -646,6 +647,30 @@
 <dialog id="viewer"><div id="viewerBody"></div><button class="btn">Close</button></dialog>
 <dialog id="checkDlg" class="pocheck" aria-label="Check the POs one by one"></dialog>
 <aside id="cmpPane" class="cmppane" aria-label="POs and BOMs" inert></aside>
+
+<aside id="chatPane" class="chatpane" aria-label="Chat" hidden>
+  <header class="chathead"><span class="chatface" aria-hidden="true">✂️</span><div><b>MarkerPlan helper</b><small>AI can be wrong. Check important numbers.</small></div>
+    <button type="button" id="chatNew" title="Start a new chat">New chat</button>
+    <button type="button" id="chatClose" aria-label="Close the chat">&times;</button></header>
+  <div id="chatLog" class="chatlog" aria-live="polite">
+    <div id="chatEmpty" class="chatempty">
+      <h4>Hi there 👋</h4><p>What shall we look at?</p>
+      <div class="chatideas">
+        <button type="button" data-ask="How many pieces of each size are in this job?"><span aria-hidden="true">📏</span><b>Sizes</b><small>of this job</small></button>
+        <button type="button" data-ask="Which jobs are in progress?"><span aria-hidden="true">⏳</span><b>Jobs</b><small>in progress</small></button>
+        <button type="button" data-ask="Which fabrics does this job need?"><span aria-hidden="true">🧵</span><b>Fabrics</b><small>of this job</small></button>
+        <button type="button" data-ask="How many users are there, and what are their roles?"><span aria-hidden="true">👥</span><b>Users</b><small>and their roles</small></button>
+        <button type="button" data-ask="How much did the AI cost this month?"><span aria-hidden="true">💰</span><b>AI spend</b><small>this month</small></button>
+        <button type="button" data-ask="How do I check the PO table?"><span aria-hidden="true">💡</span><b>Help</b><small>checking POs</small></button>
+      </div>
+    </div>
+  </div>
+  <p id="chatLeft" class="chatleft" role="status"></p>
+  <form id="chatForm" class="chatform">
+    <textarea id="chatText" rows="2" maxlength="1000" placeholder="Type your question" aria-label="Your question"></textarea>
+    <button type="submit" id="chatSend" class="btn primary">Send</button>
+  </form>
+</aside>
 
 <dialog id="excelDlg" class="wide" aria-label="Excel preview">
   <div class="dlghead"><strong>po-summary.xlsx</strong><span>Preview of the file you would download</span></div>

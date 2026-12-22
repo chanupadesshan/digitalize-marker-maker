@@ -9,6 +9,7 @@ Plain language first; the rules the code must follow are marked **Rule**.
 | [marker-plan.md](marker-plan.md) | The marker plan table (SHELL-INT sheet): every column and how the cells are calculated |
 | [marker-making-process.md](marker-making-process.md) | How our marker makers build a plan by hand: to be automated later |
 | [glossary.md](glossary.md) | Words used in the sheets |
+| [chatbot.md](chatbot.md) | What the chatbot may read from the database, and who may ask what |
 
 Status: the marker plan calculations are built (`frontend/src/main.ts`). Automatic marker creation, stage 1 (the
 search), is built (`backend/marker_planner.py`, the "⚙ Auto plan" button). It follows

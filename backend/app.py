@@ -35,6 +35,7 @@ from pattern_vlm import extract_pattern  # noqa: E402
 from openrouter_vlm import check_po, configured, extract_po  # noqa: E402
 from parse_po import parse_po  # noqa: E402
 import activity  # noqa: E402
+import chat  # noqa: E402
 import db  # noqa: E402
 import jobs  # noqa: E402
 import lengths  # noqa: E402
@@ -72,7 +73,8 @@ def only_this_computer():
 PUBLIC = ("/login", "/api/login", "/assets/")
 # Roles: Administrator does everything; Marker creator makes jobs and markers; Dashboard viewer only looks at the dashboard.
 JOB_ROLES = ("Administrator", "Marker creator")
-ANY_ROLE_API = ("/api/me", "/api/logout", "/api/status", "/api/guide/", "/api/users")   # /api/users is checked by admin_only
+# /api/users and /api/chat are checked by admin_only
+ANY_ROLE_API = ("/api/me", "/api/logout", "/api/status", "/api/guide/", "/api/users", "/api/chat")
 
 
 @app.before_request
@@ -464,6 +466,26 @@ def read_pattern():
 def check_po_again():
     """A PO screenshot read a second time, by another model, for the Check PO screen to compare line by line."""
     return read_with_ai("PO check", lambda path: {"orders": check_po(path)})
+
+
+@app.get("/api/chat")
+@admin_only
+def chat_quota():
+    return jsonify(chat.quota(g.user))
+
+
+@app.post("/api/chat")
+@admin_only
+def chat_question():
+    """One question to the chat. The messages so far come from the browser; the person comes from the sign-in."""
+    if not configured():
+        return jsonify(error="The chat needs the OpenRouter key in .env."), 400
+    data = request.get_json(silent=True) or {}
+    try:
+        with spend.reading("Chat", g.user):
+            return jsonify(chat.answer(g.user, data.get("messages"), data.get("job")))
+    except chat.ChatError as error:
+        return jsonify(error=str(error)), 400
 
 
 @app.get("/api/status")

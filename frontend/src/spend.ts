@@ -1,6 +1,6 @@
-// The AI spend page (administrators only): what reading each user's screenshots cost. See knowledge/ai-spend.md.
+// The AI spend page (administrators only): what each user's screenshot reading and chat cost. See knowledge/ai-spend.md.
 const q = (sel: string): any => document.querySelector(sel);
-const KINDS = [['po', 'PO'], ['bom', 'BOM'], ['pattern', 'Pattern details']] as const;
+const KINDS = [['po', 'PO'], ['bom', 'BOM'], ['pattern', 'Pattern details'], ['chat', 'Chat']] as const;
 let wired = false, asked = 0;
 
 // Reading one screenshot costs cents or less, so small amounts keep four decimals.
@@ -29,7 +29,7 @@ async function show() {
     const total = users.reduce((n, u) => n + u.total, 0), shots = users.reduce((n, u) => n + u.screenshots, 0);
     q('#spendTotal').textContent = usd(total);
     q('#spendShots').textContent = shots.toLocaleString();
-    q('#spendAvg').textContent = shots ? usd(total / shots) : '–';
+    q('#spendAvg').textContent = shots ? usd((total - users.reduce((n, u) => n + u.chat, 0)) / shots) : '–';   // the chat is not a screenshot
     const most = Math.max(0, ...users.map((u) => u.total));
     q('#spendBars').replaceChildren(...users.map((u) => {
       const row = el('div', 'spendrow'), track = el('div', 'track');
@@ -48,8 +48,8 @@ async function show() {
       who.append(el('b', '', u.name || u.username || 'Unknown user'), el('small', '', u.username));
       tr.append(who);
       for (const [key] of KINDS) {
-        const td = el('td'), n = u[`${key}_n`];
-        td.append(el('b', '', usd(u[key])), el('small', '', `${n.toLocaleString()} ${n === 1 ? 'screenshot' : 'screenshots'}`));
+        const td = el('td'), n = u[`${key}_n`], what = key === 'chat' ? 'question' : 'screenshot';
+        td.append(el('b', '', usd(u[key])), el('small', '', `${n.toLocaleString()} ${what}${n === 1 ? '' : 's'}`));
         tr.append(td);
       }
       const td = el('td');

@@ -70,23 +70,34 @@ def note(reply, model):
         print(f"AI spend: could not save ({error.__class__.__name__}: {error})", flush=True)
 
 
+def questions_today(user_id, timezone):
+    """How many chat questions this person has asked since midnight in that time zone."""
+    with connect() as conn:
+        return conn.execute(
+            """SELECT count(DISTINCT read_id) AS n FROM ai_usage WHERE kind = 'Chat' AND user_id = %s
+               AND created_at >= date_trunc('day', now() AT TIME ZONE %s) AT TIME ZONE %s""",
+            (user_id, timezone, timezone)).fetchone()["n"]
+
+
 def summary(period):
     where = PERIODS.get(period, PERIODS["month"])
     with connect() as conn:
         rows = conn.execute(f"""
             SELECT username, max(name) AS name,
-                   count(DISTINCT read_id) FILTER (WHERE kind <> 'PO check') AS screenshots,
+                   count(DISTINCT read_id) FILTER (WHERE kind NOT IN ('PO check', 'Chat')) AS screenshots,
                    coalesce(sum(cost), 0)::float AS total,
                    coalesce(sum(cost) FILTER (WHERE kind IN ('PO', 'PO check')), 0)::float AS po,
                    coalesce(sum(cost) FILTER (WHERE kind = 'BOM'), 0)::float AS bom,
                    coalesce(sum(cost) FILTER (WHERE kind = 'Pattern details'), 0)::float AS pattern,
+                   coalesce(sum(cost) FILTER (WHERE kind = 'Chat'), 0)::float AS chat,
+                   count(DISTINCT read_id) FILTER (WHERE kind = 'Chat') AS chat_n,
                    count(DISTINCT read_id) FILTER (WHERE kind = 'PO') AS po_n,
                    count(DISTINCT read_id) FILTER (WHERE kind = 'BOM') AS bom_n,
                    count(DISTINCT read_id) FILTER (WHERE kind = 'Pattern details') AS pattern_n
             FROM ai_usage WHERE {where} GROUP BY username""").fetchall()
         people = conn.execute("SELECT username, name FROM users").fetchall()
     have = {r["username"] for r in rows}
-    empty = dict.fromkeys(("screenshots", "total", "po", "bom", "pattern", "po_n", "bom_n", "pattern_n"), 0)
+    empty = dict.fromkeys(("screenshots", "total", "po", "bom", "pattern", "chat", "po_n", "bom_n", "pattern_n", "chat_n"), 0)
     rows += [{**p, **empty} for p in people if p["username"] not in have]   # users who spent nothing show as $0
     rows.sort(key=lambda r: (-r["total"], (r["name"] or r["username"]).lower()))
     return {"users": rows}

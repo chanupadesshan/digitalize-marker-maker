@@ -6,6 +6,7 @@ import { loadSpend } from './spend';
 import { loadMyJobs } from './dashboard';
 import { detach, leaveJob } from './jobstore';
 import { showHint } from './guide';
+import './chat';
 // The workspace around the PO workflow: the sidebar pages and the "single or multiple POs" choice.
 // The workflow itself is in main.ts; it lives inside the Create job page once a job type is chosen.
 const q = (sel: string): any => document.querySelector(sel);
@@ -76,6 +77,7 @@ fetch('/api/me').then((r) => r.json()).then(({ user, name, role, id }) => {
   document.body.classList.add('rolesready');
   q('#whoami').textContent = name || user;
   q('#avatar').textContent = (name || user).slice(0, 2).toUpperCase();
+  q('#chatBtn').hidden = role !== 'Administrator';   // the chat answers about users and costs too
   document.querySelectorAll('.navlink').forEach((a: any) => { a.hidden = !allowed(a.dataset.page); });
   document.querySelectorAll('.mainnav').forEach((nav: any) => { const label = nav.previousElementSibling; if (label?.classList.contains('sidelabel')) label.hidden = ![...nav.children].some((x: any) => !x.hidden); });
   document.querySelectorAll('[data-needs]').forEach((a: any) => { a.hidden = !allowed(a.dataset.needs); });

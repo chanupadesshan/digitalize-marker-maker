@@ -2,3 +2,5 @@ flask
 openpyxl
 Pillow
 psycopg[binary]
+langchain==1.7.1            # the chat (backend/chat.py)
+langchain-openrouter==0.3.1
