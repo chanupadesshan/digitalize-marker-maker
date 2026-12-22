@@ -37,18 +37,20 @@ export function sizeRank(code: string | number, name: string) {
   return Number(m[1]) + (m[2] ? Number(m[2]) / 1000 : m[3] ? (m[3].charCodeAt(0) - 64) / 100 : 0);
 }
 
-// Columns go by the letter in front, in the alphabet (every C before every D), then by the number. A size with no
-// letter in front (48L, an empty standard column) takes the letter of the size nearest to it. Letter sizes (S, M, XL)
-// come after them all, in wearing order.
+// Columns go in the order the POs print them: the letter in front, in the alphabet, then the number; only the C sizes
+// from 100 up (C146, C152) come after the D sizes: C48 ... C58, D92 ... D108, C152. A size with no letter in front (48L,
+// an empty standard column) takes the letter of the size nearest to it. Letter sizes (S, M, XL) come after them all, in
+// wearing order.
 export function sortSizes<T extends string | number>(sizes: T[], name: (size: T) => string): T[] {
   const letter = (size: T) => name(size).match(/^[A-Z]*/)![0];
   const rank = (size: T) => sizeRank(size, name(size));
+  const group = (front: string, at: number) => (front === 'C' && at >= 100 ? 'D~' : front);   // 'D~': just after D
   const lettered = sizes.filter((size) => Number(size) < 900000 && letter(size));
   const key = (size: T): [string, number] => {
     const at = rank(size);
     if (Number(size) >= 900000) return ['~', at];
-    if (letter(size) || !lettered.length) return [letter(size), at];
-    return [letter(lettered.reduce((a, b) => (Math.abs(rank(b) - at) < Math.abs(rank(a) - at) ? b : a))), at];
+    if (letter(size) || !lettered.length) return [group(letter(size), at), at];
+    return [group(letter(lettered.reduce((a, b) => (Math.abs(rank(b) - at) < Math.abs(rank(a) - at) ? b : a))), at), at];
   };
   return [...sizes].sort((a, b) => {
     const [x, i] = key(a), [y, j] = key(b);

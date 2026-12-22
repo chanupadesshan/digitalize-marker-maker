@@ -111,8 +111,9 @@ sizes (XS, S, M, XL, 4XL, one size) from 900000, in wearing order. Two names wit
 The standard sizes 44-64 are only shown for an order that uses one of them. POs read before this show numbers only: upload
 them again.
 
-Column order (user, 2026-12-22): by the letter in front, in the English alphabet, then by the number: all C sizes first
-(C44..C64, C146..C156), then all D sizes (D84..D124). This is not the order the POs print them in. A size with something
+Column order (user, 2026-12-22, "I need the exact order like the PO"): the order the POs print the sizes in: the C sizes
+under 100 (C44..C64), then the D sizes (D84..D124), then the C sizes from 100 up (C146..C156). This replaces the earlier
+"all C sizes, then all D sizes". Checked on the PO screenshots of contracts 361061, 363416 and 364052. A size with something
 behind its number stands right after that number (48, 48L, 50); letter sizes (S, M, XL) come last, smallest first. POs
 read before this have no letters and are shown by number.
 
