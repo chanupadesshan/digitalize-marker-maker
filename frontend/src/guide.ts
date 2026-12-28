@@ -1,7 +1,7 @@
 // The Hint button: the rest of the page is blurred and the thing to look at is lit up. On a page it is a short tour:
 // the first part that can be used lights up with a note, Next moves the light to the second, and so on (the lists are in
 // hints.ts). In a question (askBox) it lights up one note. It shows only when asked for. See knowledge/workflow.md.
-// What the next thing is, is decided by the page (main.ts); this file only shows it.
+// What the next thing is, is decided by the page (job/next-task.ts); this file only shows it.
 
 export interface Task {
   id: string;                      // the hint closes by itself when another task becomes the next one

@@ -11,7 +11,7 @@ Plain language first; the rules the code must follow are marked **Rule**.
 | [glossary.md](glossary.md) | Words used in the sheets |
 | [chatbot.md](chatbot.md) | What the chatbot may read from the database, and who may ask what |
 
-Status: the marker plan calculations are built (`frontend/src/main.ts`). Automatic marker creation, stage 1 (the
+Status: the marker plan calculations are built (`frontend/src/job/marker-plan.ts`). Automatic marker creation, stage 1 (the
 search), is built (`backend/marker_planner.py`, the "⚙ Auto plan" button). It follows
 [marker-making-process.md](marker-making-process.md). Stages 2 and 3 (local search, CP-SAT) are not built yet.
 

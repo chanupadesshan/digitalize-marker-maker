@@ -13,17 +13,33 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # Runs once at every start, then stops: gives the app its own database user, without superuser rights.
+  db-setup:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: markerplan
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: markerplan
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in the .env next to this file}
+    volumes: ["./db:/setup:ro"]
+    # A new database answers a moment after it is first called healthy, so wait for it.
+    command: ["sh", "-c", "for i in $$(seq 30); do pg_isready -q && break; sleep 1; done; exec psql -v ON_ERROR_STOP=1 -q -f /setup/app-user.sql"]
+    depends_on:
+      db: { condition: service_healthy }
+
   backend:
     build: ./backend
     env_file: ./backend/.env        # OPENROUTER_API_KEY etc.
     environment:
-      DATABASE_URL: postgresql://markerplan:${POSTGRES_PASSWORD}@db:5432/markerplan
+      DATABASE_URL: postgresql://markerplan_app:${APP_DB_PASSWORD}@db:5432/markerplan
       DATA_DIR: /data
+      TRUST_PROXY: "1"   # only nginx reaches the backend, so its X-Real-IP header can be believed
     # The screenshots of the saved jobs, in a folder outside the code. To keep them somewhere else,
     # add for example MARKERPLAN_DATA_DIR=D:/MarkerPlanData to the .env next to this file.
     volumes: ["${MARKERPLAN_DATA_DIR:-../MarkerPlanData}:/data"]
     depends_on:
-      db: { condition: service_healthy }
+      db-setup: { condition: service_completed_successfully }
     expose: ["3000"]
     restart: unless-stopped
 

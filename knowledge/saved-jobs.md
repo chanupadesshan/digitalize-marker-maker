@@ -57,6 +57,23 @@ Numbers and charts over the saved jobs, no list of jobs:
 - Administrator and Dashboard viewer count every job. A marker creator counts only their own jobs.
 - The factory and country of a job are those of the person who made it, as they are set now.
 
+### Two tabs: Overview and Insights (user, 2026-12-28; built)
+
+The user found the page had too many cards and charts to give an insight. **Overview** keeps the numbers and charts as
+they were. **Insights** answers three questions in one sentence each, with only what is behind the answer: what needs
+attention (jobs with a problem first, then those to check), are we using fabric well (over the BOM, lowest efficiency),
+and how much work is done (done, and at which step the rest waits). Drawn as the trade knows them: hang tags, a measuring tape with a pin at the BOM, a sewing line with a station for each step (user asked for a more creative look, 2026-12-28). Nothing on it moves. The filters apply to both tabs. Where MARKER EFF or
+MARKER LENGTH is not typed, it says so and does not guess.
+
+### Less on the Overview tab (user, 2026-12-28; built)
+
+The user asked to remove what is not needed. Overview now has 4 job numbers (jobs, pieces planned, done, in progress),
+marker efficiency and fabric against the BOM (number and chart of each: the user asked to keep them), jobs
+created over time, top marker creators, top styles and the factory details table. Removed, because Insights says it or
+it only repeats another number: not planned yet, markers made, can we start cutting, jobs by status, where
+the jobs are now, plies and markers by style, pieces by factory, jobs by country, single or multiple POs, and the
+purchase order and factory cards. The two sections below say what the Dashboard showed before.
+
 ### Markers and fabric on the Dashboard (user, 2026-12-17; built)
 
 The user asked for the columns of the marker sheets (MARKER EFF and the others) on the Dashboard, as numbers that help

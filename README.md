@@ -30,7 +30,10 @@ Create two files. They hold passwords and keys, so they are in `.gitignore`. Nev
 
 ```ini
 POSTGRES_PASSWORD=choose-a-database-password
+APP_DB_PASSWORD=choose-a-different-password
 ```
+
+`POSTGRES_PASSWORD` is for the database's superuser. The app signs in with its own user, `markerplan_app`, which can only work with the app's tables; `APP_DB_PASSWORD` is its password. Use letters and numbers only. A server that already runs the app needs this line added before the next update.
 
 **`backend/.env`**
 
@@ -41,7 +44,7 @@ APP_PASSWORD=choose-an-admin-password
 SECRET_KEY=any-long-random-text
 
 # Only needed when running without Docker
-DATABASE_URL=postgresql://markerplan:choose-a-database-password@127.0.0.1:5433/markerplan
+DATABASE_URL=postgresql://markerplan_app:choose-a-different-password@127.0.0.1:5433/markerplan
 ```
 
 `APP_USER` and `APP_PASSWORD` are the first admin account, made on the first start. There is no default password: without `APP_PASSWORD` no admin is made. After that, change passwords on the User management page.
@@ -64,7 +67,7 @@ docker compose down
 
 ## Run without Docker (Windows)
 
-You need Python 3.12, Node.js and PostgreSQL. The database can be the Docker one: `docker compose up -d db`.
+You need Python 3.12, Node.js and PostgreSQL. The database can be the Docker one: `docker compose up -d db-setup` starts it and makes the app's database user.
 
 First time only:
 
@@ -85,6 +88,32 @@ Then:
 Open http://localhost:3000
 
 `start.bat` builds the frontend only if it was never built. After changing the frontend, run `npm run build` in `frontend`.
+
+## Tests
+
+GitHub runs all three sets of tests before every deploy.
+
+The frontend tests are in `frontend/tests`: the marker plan figures, which sheets a job gets, the PO table, and the code copied into sheet tabs. They need Node 22 or newer. To run them here:
+
+```powershell
+cd frontend; npm test
+```
+
+The browser tests are in `frontend/e2e`: they click through the app in Chrome or Edge (sign in, check a PO, plan a marker sheet, Auto plan, download the Excel files, finish the job, look at both Dashboard tabs, sign out). They start a second, throwaway copy of the app in Docker on port 5199 and remove it afterwards; your running app and its data are not touched. They need Docker, Node 22 or newer and Chrome or Edge. A step that fails leaves a picture of the screen in `frontend/e2e/failures`. To run them here:
+
+```powershell
+cd frontend; npm run test:browser
+```
+
+The backend tests (marker planner, Excel files, sign-in) are in `backend/tests`. To run them here:
+
+```powershell
+docker compose build backend
+```
+
+```powershell
+docker compose run --rm --no-deps backend python -m unittest discover -s tests
+```
 
 ## Where the jobs are saved
 

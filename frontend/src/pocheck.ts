@@ -273,7 +273,6 @@ function card(kind: 'wait' | 'ok' | 'bad' | 'warn', icon: string, title: string,
 function compare(po: CheckPo) {
   const diffs = differences(po, host.list()), waiting = !po.second && busy.has(source(po));
   const rowKeys = new Set(diffs.map((d) => d.key));
-  dialog().querySelector('.pcframe')?.classList.toggle('scanning', waiting);
   for (const row of dialog().querySelectorAll<HTMLElement>('.pcrow')) {
     const key = row.dataset.key!, cell = row.querySelector('.pcmark') as HTMLElement, input = row.querySelector('input')!;
     const differs = rowKeys.has(key);

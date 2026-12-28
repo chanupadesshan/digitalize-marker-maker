@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from common import printable
 from openrouter_vlm import call_model, parse_reply
 
 PATTERN_PROMPT = """This is a screenshot of a "pattern details" table from an apparel company. Each row is one fabric
@@ -45,7 +46,7 @@ MIN_WIDTH = 1800  # small screenshots are enlarged first, so the model can read 
 
 
 def clean_text(value, limit=80):
-    text = "".join(ch if ch.isprintable() else " " for ch in str(value if value is not None else ""))
+    text = printable(value)
     return " ".join(text.split())[:limit]
 
 

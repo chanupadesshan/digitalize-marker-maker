@@ -28,11 +28,13 @@ REPLY = 3000         # characters of one earlier answer
 DATA = 30_000        # characters of one answer from a tool
 
 # The other data is sent with a question only when its words ask for it: less of it leaves the company.
+# Whole words only (see facts): "elastic" does not ask for what was done "last", nor "whole" for "who".
 TOPICS = (
-    (r"user|employee|staff|people|person|who|account|admin|creator|sign.?in|log.?in|team", "users", "get_users"),
-    (r"factor|countr|table length|setting|checking", "company_setup", "get_company_setup"),
-    (r"activity|\blogs?\b|history|who did|did|yesterday|today|last", "activity", "get_activity"),
-    (r"spend|spent|cost|money|dollar|price|budget", "ai_spend", "get_ai_spend"),
+    (r"users?|employees?|staff|people|persons?|who(?:se|m)?|accounts?|admins?|administrators?|creators?|"
+     r"sign(?:s|ed|ing)?.?ins?|log(?:s|ged|ging)?.?ins?|teams?", "users", "get_users"),
+    (r"factor(?:y|ies)|countr(?:y|ies)|table lengths?|settings?|checking", "company_setup", "get_company_setup"),
+    (r"activit(?:y|ies)|logs?|history|who did|did|yesterday|today|last", "activity", "get_activity"),
+    (r"spend(?:s|ing)?|spent|costs?|costing|money|dollars?|prices?|budgets?", "ai_spend", "get_ai_spend"),
 )
 # A question with one of these is about the app, so its long numbers are checked against the data.
 APP_WORDS = (r"job|contract|\bpo\b|size|piece|quantit|fabric|\bbom\b|marker|pl(y|ies)|user|employee|factor|countr|"
@@ -189,7 +191,7 @@ def facts(user, open_job, asked):
     if str(open_job or "").isdigit():
         data["open_job"] = chat_data.call(user, "get_quantities", {"job_id": int(open_job)})
     for words, key, question in TOPICS:
-        if re.search(rf"(?i){words}", asked):
+        if re.search(rf"(?i)\b(?:{words})\b", asked):
             data[key] = chat_data.call(user, question, {})
     return json.dumps(data, default=str)[:DATA]
 

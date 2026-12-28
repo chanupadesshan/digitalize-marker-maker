@@ -12,6 +12,7 @@ import re
 import zipfile
 from xml.sax.saxutils import escape
 
+from common import printable
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as letter
 
@@ -57,7 +58,7 @@ def check(data):
 
 
 def clean(text, limit=300):
-    return "".join(ch if ch.isprintable() else " " for ch in str("" if text is None else text)).strip()[:limit]
+    return printable(text).strip()[:limit]
 
 
 def items(value):

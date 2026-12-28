@@ -1,5 +1,6 @@
 """Reads a PO screenshot with a vision model on OpenRouter (the image is sent to OpenRouter)."""
 import base64
+import http.client
 import json
 import os
 import re
@@ -86,11 +87,15 @@ def call_model(path, prompt=PROMPT, max_tokens=None, model=None, extra=None):
             except Exception:
                 detail = error.reason
             raise RuntimeError(f"OpenRouter error {error.code}: {detail}") from None
-        except urllib.error.URLError as error:
-            if attempt < 3:
+        except (OSError, http.client.HTTPException) as error:   # not reached, cut off, or no reply in time
+            # A timeout has already taken 120 seconds, so it is tried only once more: nginx waits 300 seconds.
+            slow = isinstance(error, TimeoutError) or isinstance(getattr(error, "reason", None), TimeoutError)
+            if attempt < (1 if slow else 3):
                 time.sleep(2 ** (attempt + 1))
                 continue
-            raise RuntimeError(f"Could not reach OpenRouter: {error.reason}") from None
+            if slow:
+                raise RuntimeError("OpenRouter took too long to answer. Try again.") from None
+            raise RuntimeError(f"Could not reach OpenRouter: {getattr(error, 'reason', error)}") from None
 
 
 HEDGE_AFTER = 30  # seconds: a reply slower than this is usually stuck in a queue at the provider

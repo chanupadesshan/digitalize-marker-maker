@@ -1,12 +1,12 @@
 // The table of saved jobs, with search, on the Create job page under the two job types.
 import { detach, flush, openJob, openJobId } from './jobstore';
+import { esc } from './common';
 
 interface Job {
   id: number; mine: boolean; contracts: string; colors: string; model: string; pieces: number; stage: string; done: boolean;
   updated_at: string; made_by: string; factory: string; country: string;
 }
 
-const esc = (v: string) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
 function jobsCard(root: HTMLElement, openLabel: string) {

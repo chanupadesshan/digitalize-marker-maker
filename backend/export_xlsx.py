@@ -2,6 +2,7 @@
 import io
 import re
 
+from common import printable
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
@@ -20,7 +21,7 @@ def as_number(value):
 
 def clean(text, limit):
     """Text from the page, safe to print: no control characters, limited length."""
-    return "".join(ch if ch.isprintable() else " " for ch in str(text or "")).strip()[:limit]
+    return printable(text or "").strip()[:limit]
 
 
 def approval_text(approval):

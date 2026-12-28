@@ -1,5 +1,7 @@
 // Saves the open job on the server (PostgreSQL, and a folder for its screenshots) and opens a saved job again.
-// The job itself is in main.ts, which gives its current state with connectJobs(). See knowledge/saved-jobs.md.
+// The job itself is in job/, which gives its current state with connectJobs(). See knowledge/saved-jobs.md.
+import { openDb } from './common';
+
 type Snapshot = {
   state: any;
   summary: Record<string, unknown>;
@@ -114,19 +116,15 @@ export function detach() {
   show('');
 }
 
-function putScreens(items: [IDBValidKey, Blob][]): Promise<void> {
+async function putScreens(items: [IDBValidKey, Blob][]): Promise<void> {
+  const db = await openDb();
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('markerMaking', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('screens');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const tx = request.result.transaction('screens', 'readwrite');
-      const store = tx.objectStore('screens');
-      store.clear();
-      for (const [key, blob] of items) store.put(blob, key);
-      tx.oncomplete = () => { request.result.close(); resolve(); };
-      tx.onerror = () => { request.result.close(); reject(tx.error); };
-    };
+    const tx = db.transaction('screens', 'readwrite');
+    const store = tx.objectStore('screens');
+    store.clear();
+    for (const [key, blob] of items) store.put(blob, key);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
   });
 }
 

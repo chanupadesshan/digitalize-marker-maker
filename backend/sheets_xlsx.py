@@ -26,6 +26,7 @@ from openpyxl.utils import get_column_letter
 from PIL import Image as PilImage
 
 import marker_xlsx
+from common import image_extension, printable
 
 THIN = Side(style="thin", color="BFBFBF")
 BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
@@ -42,7 +43,7 @@ class BadSheets(ValueError):
 
 def clean(text, limit=MAX_TEXT):
     """Text from the page, safe to write: no control characters, limited length."""
-    return "".join(ch if ch.isprintable() else " " for ch in str(text if text is not None else "")).strip()[:limit]
+    return printable(text).strip()[:limit]
 
 
 def sheet_title(name, used):
@@ -75,7 +76,7 @@ def picture(block):
         raw = base64.b64decode(str(block.get("data", "")), validate=True)
     except (ValueError, binascii.Error) as error:
         raise BadSheets("A screenshot is not in the expected form.") from error
-    if not raw or len(raw) > MAX_IMAGE_BYTES or not (raw[1:4] == b"PNG" or raw[:2] == b"\xff\xd8" or raw[:2] == b"BM"):
+    if not raw or len(raw) > MAX_IMAGE_BYTES or not image_extension(raw):
         raise BadSheets("A screenshot is not a PNG, JPG or BMP image, or it is too big.")
     try:
         with PilImage.open(io.BytesIO(raw)) as image:

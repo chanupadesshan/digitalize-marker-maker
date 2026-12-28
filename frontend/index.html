@@ -45,9 +45,13 @@
   <section class="dx-hero"><div><div class="dx-eyebrow">Workspace</div><h1>Dashboard</h1><p id="dashSub">How marker making is going.</p></div>
     <div class="dx-actions"><button type="button" class="btn dx-full" id="dashFull"></button>
       <a class="btn" href="#/create" data-needs="create">+ Create job</a></div></section>
+  <div class="jobtabs" id="dashTabs">
+    <button type="button" data-panel="dashOverview" class="on" aria-pressed="true">Overview</button>
+    <button type="button" data-panel="dashInsights" aria-pressed="false">Insights <span></span></button>
+  </div>
   <div class="dx-filters" id="dashFilters">
     <select id="dfPeriod" aria-label="Period">
-      <option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option>
+      <option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option>
       <option value="year">This year</option><option value="all" selected>All time</option></select>
     <select id="dfCountry" aria-label="Country"><option value="">All countries</option></select>
     <select id="dfFactory" aria-label="Factory"><option value="">All factories</option></select>
@@ -55,36 +59,23 @@
   </div>
   <div class="usererr" id="dashError" role="alert"></div>
   <div id="dashBody">
-    <div class="dx-tiles" id="dxTiles"></div>
+  <div class="dx-panel" id="dashOverview">
+    <div class="dx-tiles four" id="dxTiles"></div>
     <h2 class="dx-section">Markers and fabric</h2>
-    <div class="dx-tiles four" id="dxMarkTiles"></div>
-    <div class="dx-row wide">
-      <section class="dcard dx-card"><h3>Can we start cutting?</h3><div id="dxReady"></div></section>
-      <section class="dcard dx-card"><h3>Jobs by status</h3><div id="dxReadyAll"></div></section>
-    </div>
+    <div class="dx-tiles two" id="dxMarkTiles"></div>
     <div class="dx-row">
       <section class="dcard dx-card"><h3>Marker efficiency by fabric</h3><div id="dxEff"></div></section>
       <section class="dcard dx-card"><h3>Fabric per piece: BOM and your markers</h3><div id="dxBom"></div></section>
     </div>
-    <div class="dx-row">
-      <section class="dcard dx-card"><h3>Plies to lay, by style</h3><div id="dxPlies"></div></section>
-      <section class="dcard dx-card"><h3>Markers made, by style</h3><div id="dxMarkers"></div></section>
-    </div>
     <h2 class="dx-section">Jobs</h2>
-    <div class="dx-row wide">
-      <section class="dcard dx-card"><h3>Jobs created</h3><div id="dxTime"></div></section>
-      <section class="dcard dx-card"><h3>Where the jobs are now</h3><div id="dxStage"></div></section>
+    <section class="dcard dx-card"><h3>Jobs created</h3><div id="dxTime"></div></section>
+    <div class="dx-row">
+      <section class="dcard dx-card" data-all><h3>Top marker creators</h3><div id="dxPeople"></div></section>
+      <section class="dcard dx-card"><h3>Top styles by pieces</h3><div id="dxStyles"></div></section>
     </div>
-    <div class="dx-row" data-all>
-      <section class="dcard dx-card"><h3>Pieces by factory</h3><div id="dxFactory"></div></section>
-      <section class="dcard dx-card"><h3>Jobs by country</h3><div id="dxCountry"></div></section>
-    </div>
-    <div class="dx-row" data-all>
-      <section class="dcard dx-card"><h3>Top marker creators</h3><div id="dxPeople"></div></section>
-      <section class="dcard dx-card"><h3>Single or multiple POs</h3><div id="dxMode"></div></section>
-    </div>
-    <section class="dcard dx-card"><h3>Top styles by pieces</h3><div id="dxStyles"></div></section>
     <section class="dcard dx-card" data-all><h3>Factory details</h3><div id="dxTable"></div></section>
+  </div>
+  <div class="dx-panel" id="dashInsights" hidden></div>
   </div>
 </div>
 
@@ -540,9 +531,9 @@
       <div class="gbody">
       <ol>
         <li>Open <b>Dashboard</b> in the sidebar.</li>
-        <li>Filter by period, country, factory or person at the top.</li>
-        <li><b>Can we start cutting?</b> shows which jobs have a marker for every fabric and which have a problem.</li>
-        <li>Marker efficiency and fabric against the BOM appear after you type <b>MARKER EFF</b> and <b>MARKER LENGTH</b> in the sheets.</li>
+        <li>The <b>Overview</b> tab has the numbers and charts. The <b>Insights</b> tab answers three questions: what needs attention, is fabric used well, and how much work is done.</li>
+        <li>Filter by period, country, factory or person at the top. The filters work on both tabs.</li>
+        <li>On <b>Insights</b>, press a tag to see why a job has a problem. The fabric figures appear after you type <b>MARKER LENGTH</b> and <b>MARKER EFF</b> in the sheets.</li>
         <li>Press <b>Full screen</b> to show it in a meeting.</li>
       </ol>
       <figure class="gshot"><button type="button" title="Click to see it bigger"><img src="/api/guide/dashboard.jpg" alt="The Dashboard" loading="lazy" width="1440" height="900"></button><figcaption>The Dashboard</figcaption></figure>

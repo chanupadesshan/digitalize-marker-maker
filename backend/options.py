@@ -33,7 +33,7 @@ def everything():
 
 def save(name, value, username):
     """True when it changed, False when it was that already, None when there is no such setting or choice."""
-    if name not in CHOICES or value not in CHOICES[name]:
+    if not isinstance(name, str) or name not in CHOICES or value not in CHOICES[name]:
         return None
     if everything()[name] == value:
         return False
