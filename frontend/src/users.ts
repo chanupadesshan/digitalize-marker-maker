@@ -1,4 +1,5 @@
 // User management: the list and the add / edit dialog, talking to /api/users (PostgreSQL behind it).
+import { esc } from './common';
 interface User { id: number; username: string; name: string; email: string; factory: string; country: string; role: string; active: boolean; last_login: string | null; }
 const $ = (id: string): any => document.getElementById(id);
 let users: User[] = [];
@@ -7,7 +8,6 @@ let factories: Record<string, string[]> = {};   // country -> its factories, fro
 let me = 0;
 let editing: User | null = null;
 
-const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Never');
 
 async function call(method: string, url: string, body?: unknown) {

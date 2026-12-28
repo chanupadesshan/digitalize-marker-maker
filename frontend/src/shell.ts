@@ -8,7 +8,7 @@ import { detach, leaveJob } from './jobstore';
 import { showHint } from './guide';
 import './chat';
 // The workspace around the PO workflow: the sidebar pages and the "single or multiple POs" choice.
-// The workflow itself is in main.ts; it lives inside the Create job page once a job type is chosen.
+// The workflow itself is in main.ts and job/; it lives inside the Create job page once a job type is chosen.
 const q = (sel: string): any => document.querySelector(sel);
 const PAGES = ['dashboard', 'create', 'users', 'spend', 'logs', 'guide', 'settings'] as const;
 const TITLES: Record<string, string> = { dashboard: 'Dashboard', create: 'Create job', users: 'User management', spend: 'AI spend', logs: 'Logs', guide: 'User guide', settings: 'Settings' };
@@ -28,7 +28,7 @@ function showCreate() {
   q('#flow').hidden = !chosen;
   q('#singleNote').textContent = '';
   if (!chosen && myRole && allowed('create') && !q('#page-create').hidden) loadMyJobs(myRole);
-  window.dispatchEvent(new Event('jobmode'));   // main.ts changes its wording and its one-PO limit
+  window.dispatchEvent(new Event('jobmode'));   // the job page changes its wording and its one-PO limit
 }
 
 function route() {

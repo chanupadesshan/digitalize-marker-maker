@@ -240,3 +240,9 @@ that combination**. So (Auto suggestion):
   done before this (`sheetValues.shared = 'keep'`) keeps its old sheets, so nothing planned is lost.
 - Check with the marker maker: the colors of one sheet can be of two articles (1800 and 1845 for the same place, same 0.80 m),
   and then the markers are shared by both; the fabric width of the two must be the same. If not, Manual sheets can split them.
+
+## Sheet names have no set format (marker maker, 2026-12-28)
+
+The team only asks that each name is unique, and left the format to the app. A CON sheet is named by the color of its
+contrast fabrics (`CON-9600`). A sheet with no contrast fabric to take it from (interlining of one color for every PO, on
+its own) is named by the color of what it holds: `CON-9900 (interlining)`. A repeated name gets ` (2)`, ` (3)`.

@@ -72,7 +72,7 @@ questions on a sheet (Auto plan, sheet done, Finish job) keep a single note. Whe
 something is still being read or planned, it says so in one line. There is no automatic guide: an earlier version that
 showed it after 5 quiet seconds was taken out on 2026-12-19 (user: the Hint is enough).
 
-The values on the screen are locked until **Edit** is pressed, with no selected box or blinking cursor until then, and the checking is shown as it happens: a scan over the picture while Gemini reads, then the comparison line by line (user asked, 2026-12-19). The line-by-line part is a showing of the finished comparison; Gemini does not report which line it is on.
+The values on the screen are locked until **Edit** is pressed, with no selected box or blinking cursor until then, and the checking is shown as it happens: the comparison line by line (user asked, 2026-12-19). No line sweeps over the picture while Gemini reads: the user did not like it (2026-12-28). The line-by-line part is a showing of the finished comparison; Gemini does not report which line it is on.
 
 Gemini also says **where** each value is printed, and a box is drawn there on the PO picture: blue for the line being
 compared, green for the same, red for a difference; clicking a line shows its box (user asked, 2026-12-19). The boxes

@@ -1,9 +1,11 @@
 """PostgreSQL access for user accounts. DATABASE_URL in .env points at the database."""
 import os
 import re
+import threading
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 from werkzeug.security import check_password_hash, generate_password_hash
 
 ROLES = ("Administrator", "Dashboard viewer", "Marker creator")
@@ -22,6 +24,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower ON users (lower(username));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS factory TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS country TEXT NOT NULL DEFAULT '';
+-- Sessions that pressed Sign out. The sign-in is a cookie in the browser: without this list a copy of it would keep working.
+CREATE TABLE IF NOT EXISTS signed_out (sid TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT now());
 """
 PUBLIC = "id, username, name, email, factory, country, role, active, created_at, last_login"
 
@@ -30,8 +34,32 @@ class BadUser(Exception):
     """The user data is not acceptable; the message says why (shown to the person)."""
 
 
+MAX_CONNECTIONS = 10   # open at the same time; each is held only while its queries run
+WAIT = 5               # seconds to wait for a connection before the database counts as not reachable
+_pool = None
+_pool_lock = threading.Lock()
+
+
+def _reset(conn):
+    """Run when a connection goes back to the pool: the next user gets it as new."""
+    conn.read_only = None   # the chat sets it (chat_data.py)
+
+
+def _get_pool():
+    """The open connections, kept for reuse: making a new one for every query is slow. Made at the first use."""
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = ConnectionPool(
+                os.environ["DATABASE_URL"], kwargs={"row_factory": dict_row, "connect_timeout": WAIT},
+                min_size=1, max_size=MAX_CONNECTIONS, timeout=WAIT, open=True, reset=_reset,
+                check=ConnectionPool.check_connection)   # one the database has dropped (a restart) is replaced
+    return _pool
+
+
 def connect():
-    return psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row, connect_timeout=5)
+    """`with connect() as conn:` lends a connection: committed at the end, rolled back after an error."""
+    return _get_pool().connection()
 
 
 def init(seed_username, seed_password):
@@ -52,11 +80,16 @@ def init(seed_username, seed_password):
                 (seed_username, seed_username.title(), generate_password_hash(seed_password)))
 
 
+# Checked for a name that does not exist, so that it takes as long as for one that does. Made once, at the start:
+# making it at each try took as long again, and told the two apart.
+_NO_USER_HASH = generate_password_hash("no such user")
+
+
 def check_login(username, password):
     """The user row when the name and password are right and the account is active, else None."""
     with connect() as conn:
         row = conn.execute("SELECT * FROM users WHERE lower(username) = lower(%s)", (username,)).fetchone()
-        ok = check_password_hash(row["password_hash"] if row else generate_password_hash("x"), password)
+        ok = check_password_hash(row["password_hash"] if row else _NO_USER_HASH, password)
         if not (row and ok and row["active"]):
             return None
         conn.execute("UPDATE users SET last_login = now() WHERE id = %s", (row["id"],))
@@ -68,9 +101,18 @@ def find_by_username(username):
         return conn.execute(f"SELECT {PUBLIC} FROM users WHERE lower(username) = lower(%s)", (username,)).fetchone()
 
 
-def get_active(user_id):
+def get_active(user_id, sid=None):
+    """The user, unless deactivated, or the session `sid` has signed out."""
     with connect() as conn:
-        return conn.execute(f"SELECT {PUBLIC} FROM users WHERE id = %s AND active", (user_id,)).fetchone()
+        # with the password hash, for app.signed_in_user to see that the password is still the same
+        return conn.execute(f"SELECT {PUBLIC}, password_hash FROM users WHERE id = %s AND active"
+                            " AND NOT EXISTS (SELECT 1 FROM signed_out WHERE sid = %s)", (user_id, sid)).fetchone()
+
+
+def sign_out(sid):
+    with connect() as conn:
+        conn.execute("DELETE FROM signed_out WHERE at < now() - interval '31 days'")   # no cookie lives longer than 30
+        conn.execute("INSERT INTO signed_out (sid) VALUES (%s) ON CONFLICT DO NOTHING", (sid,))
 
 
 def list_users():

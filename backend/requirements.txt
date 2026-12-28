@@ -1,6 +1,8 @@
-flask
-openpyxl
-Pillow
-psycopg[binary]
+flask==3.1.3
+openpyxl==3.1.5
+Pillow==13.0.0
+psycopg[binary]==3.3.10
+psycopg-pool==3.3.4         # keeps database connections open for reuse (backend/db.py)
 langchain==1.7.1            # the chat (backend/chat.py)
 langchain-openrouter==0.3.1
+waitress==3.0.2             # the web server (backend/app.py)

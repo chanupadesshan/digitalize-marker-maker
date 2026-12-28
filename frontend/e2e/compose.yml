@@ -1,0 +1,13 @@
+# The throwaway copy of the app that the browser tests click through (see run.mjs). On top of docker-compose.yml:
+# its own database and screenshots (both deleted afterwards), no API key, so nothing costs money, and its own port.
+services:
+  db:
+    ports: !reset []
+  backend:
+    env_file: !reset []
+    environment: { APP_USER: tester, APP_PASSWORD: throwaway-test-only }
+    volumes: !override ["e2edata:/data"]
+  frontend:
+    ports: !override ["127.0.0.1:5199:80"]
+volumes:
+  e2edata:

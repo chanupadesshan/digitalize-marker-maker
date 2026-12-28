@@ -12,6 +12,7 @@ from pathlib import Path
 from flask import Blueprint, Response, g, jsonify, request
 
 from activity import job_label, record
+from common import body
 from db import connect
 
 SCHEMA = """
@@ -183,7 +184,7 @@ def job_stats():
 
 @bp.post("/api/jobs")
 def create_job():
-    data = request.get_json(force=True, silent=True) or {}
+    data = body()
     values = _fields(data)
     with connect() as conn:
         row = conn.execute(
@@ -213,7 +214,7 @@ def get_job(job_id):
 
 @bp.put("/api/jobs/<int:job_id>")
 def save_job(job_id):
-    data = request.get_json(force=True, silent=True) or {}
+    data = body()
     mode, text, *summary = _fields(data)
     metrics = _metrics(data)
     where, args = _scope()
@@ -238,7 +239,7 @@ def save_job(job_id):
 
 @bp.patch("/api/jobs/<int:job_id>")
 def mark_job(job_id):
-    data = request.get_json(force=True, silent=True) or {}
+    data = body()
     if not isinstance(data.get("done"), bool):
         raise BadJob("Nothing to change.")
     where, args = _scope()

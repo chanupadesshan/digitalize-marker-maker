@@ -7,6 +7,7 @@ line instead of named fields), and the table is read in two halves at the same t
 from concurrent.futures import ThreadPoolExecutor
 
 import spend
+from common import printable
 from openrouter_vlm import call_fast, parse_reply
 from pattern_vlm import enlarged
 
@@ -52,7 +53,7 @@ def clean_text(value, limit):
     """Text from the model, safe to show: no control characters except line breaks, limited length."""
     if isinstance(value, list):
         value = "\n".join(str(v) for v in value)
-    text = "".join(ch if ch == "\n" or ch.isprintable() else " " for ch in str(value if value is not None else ""))
+    text = printable(value, keep="\n")
     return text.strip()[:limit]
 
 

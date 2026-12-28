@@ -1,17 +1,9 @@
 // The Dashboard: numbers and charts over the saved jobs, with one row of filters that applies to all of them.
 // The server sends one small row per job this user may count (/api/jobs/stats); the adding up is done here.
 import { flush } from './jobstore';
+import { el, fabricsOf, jobName, many, meters, num, percent, perPiece, personOf, type Fabric, type Row } from './dash-data';
+import { drawInsights } from './insights';
 
-// One fabric-color of one marker sheet (see markerSummary in main.ts).
-interface Fabric {
-  sheet: string; fabric: string; bom: number; order: number; left: number; over: number;
-  markers: number; plies: number; cut: number; used: number; usedCut: number; eff: number; effCut: number;
-}
-interface Row {
-  pieces: number; pos: number; done: boolean; stage: string; mode: string; model: string; contracts: string;
-  metrics: { fabrics?: Fabric[]; issues?: string[] } | null;
-  created_at: string; made_by: string; factory: string; country: string;
-}
 const $ = (id: string): any => document.getElementById(id);
 let rows: Row[] = [];
 let role = '';
@@ -19,7 +11,6 @@ let role = '';
 // Colors that stay apart from each other, also for color-blind readers, in this order.
 const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 const GRAY = '#8b92a8';
-const STAGES: [string, string][] = [['Checking POs', '#6a4ce2'], ['BOM', '#f2a600'], ['Pattern details', '#257de0'], ['Marker sheets', '#f47230'], ['Done', '#00b894']];
 const DONE = '#00b894', OPEN = '#f47230';
 // A factory, country or person keeps its color whatever the filters leave in: colors go by the full list.
 function colorBy(key: (r: Row) => string) {
@@ -28,23 +19,8 @@ function colorBy(key: (r: Row) => string) {
 }
 const factoryOf = (r: Row) => r.factory || 'No factory set';
 const countryOf = (r: Row) => r.country || 'No country set';
-const personOf = (r: Row) => r.made_by || 'Deleted user';
 
-const num = (n: number) => n.toLocaleString();
-const many = (n: number, one: string, more = `${one}s`) => `${num(n)} ${n === 1 ? one : more}`;
-const percent = (part: number, all: number) => (all ? Math.round((part / all) * 100) : 0);
 const sum = (list: Row[], key: 'pieces' | 'pos') => list.reduce((n, r) => n + r[key], 0);
-function el(tag: string, cls = '', text = ''): any {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text) node.textContent = text;
-  return node;
-}
-function svg(tag: string, attrs: Record<string, any>): any {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
-  return node;
-}
 const empty = () => el('p', 'dx-empty', 'No jobs match these filters.');
 function groups(list: Row[], key: (r: Row) => string) {
   const out = new Map<string, Row[]>();
@@ -89,33 +65,21 @@ function table(head: string[], body: (string | number)[][]) {
 // ---- the number cards ----
 const ICONS: Record<string, string> = {
   jobs: '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect x="2" y="6" width="20" height="14" rx="2"/>',
-  pos: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
   pieces: '<path d="M20.4 6.5 16 3a4 4 0 0 1-8 0L3.600 6.5 5.5 11 7 10v11h10V10l1.5 1z"/>',
-  done: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
-  open: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  factory: '<path d="M3 21V9l6 4V9l6 4V4h6v17z"/><path d="M8 17h.01M13 17h.01M17 17h.01"/>',
   eff: '<path d="m19 5-14 14"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
   fabric: '<rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 7v4M10 7v6M14 7v4M18 7v6"/>',
-  left: '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/>',
-  markers: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M10 9v6"/>',
+  done: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  open: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 };
 function tiles(list: Row[]) {
   const done = list.filter((r) => r.done).length, pieces = sum(list, 'pieces'), pos = sum(list, 'pos');
-  const single = list.filter((r) => r.mode === 'single').length;
   const open = list.filter((r) => !r.done);
   const busiest = groups(open, (r) => r.stage).sort((a, b) => b[1].length - a[1].length)[0];
-  const factories = new Set(list.map((r) => r.factory).filter(Boolean)).size;
-  const countries = new Set(list.map((r) => r.country).filter(Boolean)).size;
-  const people = new Set(list.map(personOf)).size;
   const cards: [string, string, string, string, string][] = [
-    ['jobs', COLORS[0], 'Jobs', num(list.length), list.length ? `${num(single)} single PO · ${num(list.length - single)} multiple POs` : ' '],
-    ['pos', COLORS[6], 'Purchase orders', num(pos), list.length ? `about ${num(Math.round(pos / list.length))} per job` : ' '],
+    ['jobs', COLORS[0], 'Jobs', num(list.length), list.length ? many(pos, 'purchase order') : ' '],
     ['pieces', COLORS[4], 'Pieces planned', num(pieces), list.length ? `about ${num(Math.round(pieces / list.length))} per job` : ' '],
     ['done', DONE, 'Done', num(done), list.length ? `${percent(done, list.length)}% of the jobs` : ' '],
     ['open', OPEN, 'In progress', num(open.length), busiest ? `most are at: ${busiest[0]}` : ' '],
-    role === 'Marker creator'
-      ? ['factory', COLORS[3], 'Finished pieces', num(sum(list.filter((r) => r.done), 'pieces')), list.length ? `${percent(sum(list.filter((r) => r.done), 'pieces'), pieces)}% of your pieces` : ' ']
-      : ['factory', COLORS[3], 'Active factories', num(factories), list.length ? `${many(countries, 'country', 'countries')} · ${many(people, 'person', 'people')}` : ' '],
   ];
   $('dxTiles').replaceChildren(...cards.map(tile));
 }
@@ -126,38 +90,6 @@ function tile([icon, color, label, value, sub]: [string, string, string, string,
   chip.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>`;
   card.append(chip, el('span', 'dx-label', label), el('b', '', value), el('small', '', sub));
   return card;
-}
-
-// ---- donut: parts of one whole, with a legend that carries the numbers ----
-function donut(host: HTMLElement, parts: { label: string; value: number; color: string }[], unit: string) {
-  const all = parts.reduce((n, p) => n + p.value, 0);
-  if (!all) return host.replaceChildren(empty());
-  const R = 70, C = 2 * Math.PI * R;
-  const chart = svg('svg', { viewBox: '0 0 180 180', class: 'dx-donut' });
-  const shown = parts.filter((p) => p.value);
-  const gap = shown.length > 1 ? 2.5 : 0;
-  let at = 0;
-  for (const p of shown) {
-    const len = (p.value / all) * C;
-    const seg = svg('circle', { cx: 90, cy: 90, r: R, fill: 'none', stroke: p.color, 'stroke-width': 26, class: 'dx-seg',
-      'stroke-dasharray': `${Math.max(1, len - gap)} ${C}`, 'stroke-dashoffset': -at, transform: 'rotate(-90 90 90)' });
-    hover(seg, `${many(p.value, unit)} · ${percent(p.value, all)}%`, p.label);
-    chart.append(seg);
-    at += len;
-  }
-  const big = svg('text', { x: 90, y: 92, class: 'dx-donutnum' }); big.textContent = num(all);
-  const small = svg('text', { x: 90, y: 114, class: 'dx-donutunit' }); small.textContent = all === 1 ? unit : `${unit}s`;
-  chart.append(big, small);
-  const legend = el('ul', 'dx-legend');
-  for (const p of parts) {
-    const li = el('li');
-    const dot = el('i'); dot.style.background = p.color;
-    li.append(dot, el('span', '', p.label), el('b', '', num(p.value)), el('small', '', `${percent(p.value, all)}%`));
-    legend.append(li);
-  }
-  const wrap = el('div', 'dx-donutwrap');
-  wrap.append(chart, legend);
-  host.replaceChildren(wrap);
 }
 
 // ---- horizontal bars, one color per name ----
@@ -302,18 +234,9 @@ function factoryTable(host: HTMLElement, list: Row[]) {
   host.replaceChildren(t);
 }
 
-// ---- markers and fabric: the columns of the marker sheets, added up ----
-const fabricsOf = (r: Row) => (Array.isArray(r.metrics?.fabrics) ? r.metrics.fabrics : []);
-const jobName = (r: Row) => {
-  const list = (r.contracts || '').split(', ').filter(Boolean);
-  if (!list.length) return 'Job with no PO number';
-  return list.length > 2 ? `PO ${list[0]} and ${list.length - 1} more` : `PO ${list.join(', ')}`;
-};
-const meters = (x: number) => x.toLocaleString(undefined, { maximumFractionDigits: x < 100 ? 1 : 0 });
-// Used fabric per piece, only when every marker of the fabric has its length: otherwise it would be too low.
-const perPiece = (f: Fabric) => (f.cut > 0 && f.usedCut === f.cut ? f.used / f.cut : 0);
-
-function markerTiles(list: Row[]) {
+// ---- markers and fabric: what was typed as MARKER EFF and MARKER LENGTH in the sheets, added up ----
+const TONES = { green: DONE, red: '#d64545' };
+function fabricTiles(list: Row[]) {
   const all = list.flatMap(fabricsOf);
   const total = (key: keyof Fabric) => all.reduce((n, f) => n + (Number(f[key]) || 0), 0);
   const effCut = total('effCut'), cut = total('cut');
@@ -321,105 +244,20 @@ function markerTiles(list: Row[]) {
   const known = all.filter((f) => perPiece(f) && f.bom > 0);
   const used = known.reduce((n, f) => n + f.used, 0), allowed = known.reduce((n, f) => n + f.bom * f.cut, 0);
   const diff = allowed ? ((used - allowed) / allowed) * 100 : 0;
-  const left = total('left');
-  const short = all.filter((f) => f.left > 0).length;
   const cards: [string, string, string, string, string][] = [
     ['eff', COLORS[2], 'Marker efficiency', effCut ? `${eff.toFixed(1)}%` : '–',
       effCut ? `typed for ${percent(effCut, cut)}% of the planned pieces` : 'Type MARKER EFF in the sheets to see it'],
     ['fabric', COLORS[0], 'Fabric against the BOM', allowed ? `${Math.abs(diff).toFixed(1)}% ${diff > 0 ? 'more' : 'less'}` : '–',
       allowed ? `${meters(used)} m used · BOM allows ${meters(allowed)} m` : 'Type MARKER LENGTH in the sheets to see it'],
-    ['left', short ? COLORS[7] : DONE, 'Not planned yet', num(left),
-      !all.length ? 'No marker sheets yet' : short ? `pieces without a marker, in ${many(short, 'fabric')}` : 'every piece has a marker'],
-    ['markers', COLORS[6], 'Markers made', num(total('markers')), all.length ? `${many(total('plies'), 'ply', 'plies')} to lay` : 'No marker sheets yet'],
   ];
   $('dxMarkTiles').replaceChildren(...cards.map(tile));
 }
-
-// What somebody has to look at in one job.
-const TONES = { red: '#d64545', amber: '#f2a600', gray: GRAY, green: DONE };
-type Line = ['red' | 'amber' | 'gray', string, string];
-function linesOf(r: Row): Line[] {
-  const lines: Line[] = [];
-  for (const text of r.metrics?.issues || []) lines.push(['red', 'Not cut', text]);
-  const noLength: string[] = [], noEff: string[] = [];
-  for (const f of fabricsOf(r)) {
-    if (!f.markers) { if (f.order) lines.push(['red', 'No marker', `${f.fabric} (${f.sheet}) has no marker plan yet: ${many(f.order, 'piece')}.`]); continue; }
-    if (f.left > 0) lines.push(['red', 'Short', `${f.fabric} (${f.sheet}): ${many(f.left, 'piece')} of ${num(f.order)} have no marker yet.`]);
-    if (f.over > 0) lines.push(['amber', 'Over cut', `${f.fabric} (${f.sheet}): the markers cut ${many(f.over, 'piece')} more than the order.`]);
-    const each = perPiece(f);
-    if (each && f.bom > 0 && each > f.bom + 0.005) lines.push(['amber', 'Over BOM', `${f.fabric} (${f.sheet}) uses ${each.toFixed(2)} m per piece and the BOM allows ${f.bom} m. About ${meters((each - f.bom) * f.order)} m more fabric is needed.`]);
-    if (f.usedCut < f.cut) noLength.push(f.fabric);
-    if (f.effCut < f.cut) noEff.push(f.fabric);
-  }
-  const names = (x: string[]) => [...new Set(x)].slice(0, 4).join(', ') + (new Set(x).size > 4 ? '…' : '');
-  if (noLength.length) lines.push(['gray', 'To type', `MARKER LENGTH is missing for ${names(noLength)}.`]);
-  if (noEff.length) lines.push(['gray', 'To type', `MARKER EFF is missing for ${names(noEff)}.`]);
-  return lines;
-}
-function statusOf(lines: Line[]) {
-  const red = lines.filter((l) => l[0] === 'red').length, amber = lines.filter((l) => l[0] === 'amber').length;
-  if (red) return { tone: 'red' as const, rank: 0, text: many(red + amber, 'problem') };
-  if (amber) return { tone: 'amber' as const, rank: 1, text: `${num(amber)} to check` };
-  return { tone: 'green' as const, rank: 2, text: 'Ready to cut' };
-}
-
-// One bar per job: how much of it has a marker. A click on the bar shows what is wrong.
-function readiness(host: HTMLElement, list: Row[]) {
-  const jobs = list.filter((r) => fabricsOf(r).length || r.metrics?.issues?.length).map((r) => {
-    const lines = linesOf(r), fabrics = fabricsOf(r);
-    const order = fabrics.reduce((n, f) => n + f.order, 0), left = fabrics.reduce((n, f) => n + f.left, 0);
-    return { r, lines, order, left, ...statusOf(lines) };
-  }).sort((a, b) => a.rank - b.rank || b.r.pieces - a.r.pieces);
-  if (!jobs.length) return host.replaceChildren(el('p', 'dx-empty', 'No marker sheets yet.'));
-  const key = el('div', 'dx-key');
-  for (const [name, color] of [['Has a marker', TONES.green], ['No marker yet', TONES.red]]) {
-    const item = el('span', '', name);
-    const dot = el('i'); dot.style.background = color;
-    item.prepend(dot);
-    key.append(item);
-  }
-  const out = el('div', 'dx-ready');
-  for (const job of jobs) {
-    const done = job.order ? Math.floor(((job.order - job.left) / job.order) * 100) : 0;
-    const box = el('details', `dx-job ${job.tone}`);
-    const top = el('summary');
-    const who = el('span', 'dx-jobname');
-    who.append(el('b', '', jobName(job.r)), el('small', '', [job.r.model && `Style ${job.r.model}`, personOf(job.r)].filter(Boolean).join(' · ')));
-    const track = el('span', 'dx-jobtrack');
-    for (const [share, color] of [[done, TONES.green], [100 - done, TONES.red]] as [number, string][]) {
-      if (!share) continue;
-      const part = el('i');
-      part.style.flexGrow = String(share);
-      part.style.background = color;
-      track.append(part);
-    }
-    hover(track, `${done}% has a marker`, jobName(job.r));
-    top.append(who, track, el('b', 'dx-jobpct', `${done}%`), el('em', `dx-chiptext ${job.tone}`, job.text));
-    box.append(top);
-    const why = el('div', 'dx-why');
-    for (const [tone, tag, text] of job.lines) {
-      const p = el('p');
-      p.append(el('i', tone, tag), el('span', '', text));
-      why.append(p);
-    }
-    if (!job.lines.length) why.append(el('p', '', 'Every fabric has its markers.'));
-    box.append(why);
-    out.append(box);
-  }
-  host.replaceChildren(key, out, el('p', 'dx-hint', 'Click a job to see why.'));
-}
-function readyDonut(host: HTMLElement, list: Row[]) {
-  const ranks = list.filter((r) => fabricsOf(r).length || r.metrics?.issues?.length).map((r) => statusOf(linesOf(r)).rank);
-  if (!ranks.length) return host.replaceChildren(el('p', 'dx-empty', 'No marker sheets yet.'));
-  donut(host, ([['Ready to cut', TONES.green, 2], ['Check first', TONES.amber, 1], ['Has a problem', TONES.red, 0]] as [string, string, number][])
-    .map(([label, color, rank]) => ({ label, color, value: ranks.filter((x) => x === rank).length })), 'job');
-}
-
 function waitingFor(host: HTMLElement, column: string, what: string) {
   const box = el('div', 'dx-wait');
   box.append(el('b', '', `No ${column} typed yet`), el('span', '', `Type ${column} in a marker sheet and ${what} appears here.`));
   host.replaceChildren(box);
 }
+
 function efficiencyChart(host: HTMLElement, list: Row[]) {
   const items = list.flatMap((r) => fabricsOf(r).filter((f) => f.effCut > 0).map((f) => ({
     label: `${f.fabric} · ${jobName(r)}`, value: f.eff, color: COLORS[2], tip: `${f.eff.toFixed(1)}% over ${many(f.effCut, 'piece')}` })))
@@ -428,6 +266,7 @@ function efficiencyChart(host: HTMLElement, list: Row[]) {
   bars(host, items, ['Fabric', 'Marker efficiency'], (n) => `${n.toFixed(1)}%`, 100);
   host.prepend(el('p', 'dx-hint top', 'Lowest first: these are the markers worth remaking.'));
 }
+
 function bomChart(host: HTMLElement, list: Row[]) {
   const items = list.flatMap((r) => fabricsOf(r).filter((f) => perPiece(f) && f.bom > 0).map((f) => ({ r, f, each: perPiece(f) })))
     .sort((a, b) => b.each / b.f.bom - a.each / a.f.bom).slice(0, 8);
@@ -462,15 +301,6 @@ function bomChart(host: HTMLElement, list: Row[]) {
   }
   host.replaceChildren(key, out);
 }
-function byStyle(host: HTMLElement, list: Row[], key: 'plies' | 'markers', one: string, more: string, color: string) {
-  const items = groups(list.filter((r) => fabricsOf(r).length), (r) => (r.model ? `Style ${r.model}` : 'No style'))
-    .map(([label, jobs]) => {
-      const value = jobs.flatMap(fabricsOf).reduce((n, f) => n + f[key], 0);
-      return { label, value, color, tip: `${many(value, one, more)} · ${many(jobs.length, 'job')}` };
-    }).filter((x) => x.value).sort((a, b) => b.value - a.value).slice(0, 8);
-  if (!items.length) return host.replaceChildren(el('p', 'dx-empty', 'No marker sheets yet.'));
-  bars(host, items, ['Style', more[0].toUpperCase() + more.slice(1)]);
-}
 
 // ---- the filters ----
 function fillSelect(select: HTMLSelectElement, all: string, values: string[]) {
@@ -493,27 +323,30 @@ function draw() {
   const list = rows.filter((r) => (!from || new Date(r.created_at) >= from)
     && (!country || r.country === country) && (!factory || r.factory === factory) && (!user || r.made_by === user));
   tiles(list);
-  markerTiles(list);
-  readiness($('dxReady'), list);
-  readyDonut($('dxReadyAll'), list);
+  fabricTiles(list);
   efficiencyChart($('dxEff'), list);
   bomChart($('dxBom'), list);
-  byStyle($('dxPlies'), list, 'plies', 'ply', 'plies', COLORS[1]);
-  byStyle($('dxMarkers'), list, 'markers', 'marker', 'markers', COLORS[6]);
   columns($('dxTime'), list);
-  const stages = list.map((r) => (r.done ? 'Done' : r.stage));
-  donut($('dxStage'), STAGES.map(([label, color]) => ({ label, color, value: stages.filter((s) => s === label).length })), 'job');
-  const factoryColor = colorBy(factoryOf), countryColor = colorBy(countryOf);
-  bars($('dxFactory'), groups(list, factoryOf).map(([label, jobs]) => ({ label, value: sum(jobs, 'pieces'), color: factoryColor(label), tip: `${many(sum(jobs, 'pieces'), 'piece')} · ${many(jobs.length, 'job')}` }))
-    .sort((a, b) => b.value - a.value), ['Factory', 'Pieces']);
-  donut($('dxCountry'), groups(list, countryOf).map(([label, jobs]) => ({ label, value: jobs.length, color: countryColor(label) })).sort((a, b) => b.value - a.value), 'job');
-  donut($('dxMode'), [['Multiple POs', COLORS[0], 'multiple'], ['Single PO', COLORS[1], 'single']].map(([label, color, mode]) => ({ label, color, value: list.filter((r) => r.mode === mode).length })), 'job');
   ranking($('dxPeople'), list);
   const styles = groups(list.filter((r) => r.model), (r) => r.model).map(([label, jobs]) => ({ label: `Style ${label}`, value: sum(jobs, 'pieces'), color: COLORS[6], tip: `${many(sum(jobs, 'pieces'), 'piece')} · ${many(jobs.length, 'job')}` }))
     .sort((a, b) => b.value - a.value).slice(0, 8);
   bars($('dxStyles'), styles, ['Style', 'Pieces']);
   factoryTable($('dxTable'), list);
+  const waiting = drawInsights($('dashInsights'), list);
+  $('dashTabs').querySelector('span').textContent = waiting ? `(${waiting})` : '';
 }
+
+// ---- the two tabs: the charts, and what they mean ----
+$('dashTabs').addEventListener('click', (e: Event) => {
+  const chosen = (e.target as HTMLElement).closest('button');
+  if (!chosen) return;
+  for (const b of $('dashTabs').querySelectorAll('button')) {
+    b.classList.toggle('on', b === chosen);
+    b.setAttribute('aria-pressed', String(b === chosen));
+    $(b.dataset.panel).hidden = b !== chosen;
+  }
+  if (tip) tip.hidden = true;
+});
 
 // ---- full screen: the Dashboard alone, over the whole screen ----
 // It fills the window by itself (dx-max) and also asks the browser for real full screen, so it still works

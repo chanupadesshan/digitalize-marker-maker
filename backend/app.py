@@ -1,5 +1,8 @@
 """Local web server for the marker making tool.  Run: python app.py"""
+import hashlib
+import hmac
 import os
+import secrets
 import tempfile
 import time
 from functools import wraps
@@ -8,6 +11,7 @@ from pathlib import Path
 
 import psycopg
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory, session
+from openpyxl.utils.exceptions import IllegalCharacterError
 
 HERE = Path(__file__).parent
 FRONTEND = HERE.parent / "frontend" / "dist"   # built by: cd frontend && npm run build
@@ -28,6 +32,7 @@ load_env(HERE / ".env")
 
 from export_xlsx import build_workbook, layout  # noqa: E402
 from sheets_xlsx import BadSheets, build_sheets  # noqa: E402
+from common import XLSX, body, image_extension  # noqa: E402
 from nesting import nest, sample_pieces  # noqa: E402
 from ocr_engines import read_image  # noqa: E402
 from bom_vlm import extract_bom  # noqa: E402
@@ -56,7 +61,12 @@ app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=30 * 24 * 3600)
 # The first administrator is made from APP_USER / APP_PASSWORD when the users table is empty; after that
 # users live in PostgreSQL (DATABASE_URL) and are managed on the User management page.
-FAILED = {}   # ip -> (count, time of the last failure): 5 wrong tries lock that address for a minute
+# Wrong passwords are counted for each address and name, so one person's mistakes do not lock everyone else out: behind
+# nginx (with Docker Desktop above all) every visitor can have the same address. A higher limit for the address alone
+# stops one password being tried on many names.
+FAILED = {}   # (address, name) or (address, None) -> (count, time of the last failure)
+LOCK_SECONDS, TRIES_PER_NAME, TRIES_PER_ADDRESS = 60, 5, 30
+MAX_LOGIN = 4096   # bytes: a name and a password
 # One screenshot is at most about 10 MB; the Excel download of all sheets sends every screenshot at once.
 app.config["MAX_CONTENT_LENGTH"] = 96 * 1024 * 1024
 
@@ -77,14 +87,29 @@ JOB_ROLES = ("Administrator", "Marker creator")
 ANY_ROLE_API = ("/api/me", "/api/logout", "/api/status", "/api/guide/", "/api/users", "/api/chat")
 
 
+def password_stamp(password_hash):
+    """Kept in the session: it changes with the password, which signs out every other session of that user."""
+    key = app.secret_key if isinstance(app.secret_key, bytes) else app.secret_key.encode()
+    return hmac.new(key, (password_hash or "").encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def signed_in_user():
+    """The user of this session, or None: signed out, deactivated, deleted, or the password was changed."""
+    uid, sid = session.get("uid"), session.get("sid")
+    user = db.get_active(uid, sid) if uid and sid else None
+    if not user:
+        return None
+    stamp = password_stamp(user.pop("password_hash", ""))
+    return user if hmac.compare_digest(str(session.get("stamp", "")), stamp) else None
+
+
 @app.before_request
 def require_sign_in():
     if request.path.startswith(PUBLIC):
         return None
-    uid = session.get("uid")
-    if uid:
+    if session.get("uid"):
         try:
-            g.user = db.get_active(uid)   # a deactivated or deleted user is signed out at once
+            g.user = signed_in_user()
         except psycopg.Error:
             return jsonify(error="The user database is not reachable."), 503
         if g.user:
@@ -119,24 +144,48 @@ def public_user(row):
             "last_login": row["last_login"].isoformat() if row["last_login"] else None}
 
 
+def client_address():
+    if os.environ.get("TRUST_PROXY") == "1":   # set in docker-compose.yml: nginx then says who is asking
+        return request.headers.get("X-Real-IP") or request.remote_addr
+    return request.remote_addr
+
+
+def locked(key, limit):
+    count, last = FAILED.get(key, (0, 0))
+    return count >= limit and time.time() - last < LOCK_SECONDS
+
+
+def count_failure(key):
+    now = time.time()
+    for old in [k for k, (_, last) in list(FAILED.items()) if now - last >= LOCK_SECONDS]:
+        FAILED.pop(old, None)   # a minute without a wrong try starts again from 0
+    FAILED[key] = (FAILED.get(key, (0, 0))[0] + 1, now)
+
+
 @app.post("/api/login")
 def login():
-    count, last = FAILED.get(request.remote_addr, (0, 0))
-    if count >= 5 and time.time() - last < 60:
+    request.max_content_length = MAX_LOGIN   # anyone can send this one (nginx.conf has the same limit)
+    data = body()
+    username = str(data.get("username", "")).strip()
+    address = client_address()
+    name_key, address_key = (address, username.lower()[:40]), (address, None)
+    if locked(name_key, TRIES_PER_NAME) or locked(address_key, TRIES_PER_ADDRESS):
         return jsonify(error="Too many tries. Wait a minute and try again."), 429
-    data = request.get_json(force=True, silent=True) or {}
     try:
-        row = db.check_login(str(data.get("username", "")).strip(), str(data.get("password", "")))
+        row = db.check_login(username, str(data.get("password", "")))
     except psycopg.Error:
         return jsonify(error="The user database is not reachable."), 503
     if not row:
         activity.record("Sign in", "Tried to sign in with a wrong password",
-                        user=db.find_by_username(str(data.get("username", "")).strip()))
-        FAILED[request.remote_addr] = (count + 1 if time.time() - last < 60 else 1, time.time())
+                        user=db.find_by_username(username))
+        count_failure(name_key)
+        count_failure(address_key)
         return jsonify(error="Wrong username or password."), 401
-    FAILED.pop(request.remote_addr, None)
+    FAILED.pop(name_key, None)
     session.clear()
     session["uid"] = row["id"]
+    session["sid"] = secrets.token_hex(16)   # names this sign-in, so that Sign out can end it
+    session["stamp"] = password_stamp(row.get("password_hash"))
     session.permanent = bool(data.get("remember"))
     activity.record("Sign in", "Signed in", user=row)
     return jsonify(ok=True)
@@ -158,7 +207,7 @@ def users_list():
 @admin_only
 def users_create():
     try:
-        row = db.create_user(request.get_json(force=True, silent=True) or {})
+        row = db.create_user(body())
     except db.BadUser as error:
         return jsonify(error=str(error)), 400
     activity.record("Users", f"Added user {row['name']} ({row['username']}) as {row['role']}")
@@ -174,6 +223,8 @@ def users_update(user_id):
         row = db.update_user(user_id, data, g.user["id"])
     except db.BadUser as error:
         return jsonify(error=str(error)), 400
+    if row and data.get("password") and user_id == g.user["id"]:   # your own new password: you stay signed in
+        session["stamp"] = password_stamp(db.get_active(user_id)["password_hash"])
     if row and before:
         changes = [f"{key} to {row[key] or 'empty'}" for key in ("username", "name", "email", "country", "factory", "role")
                    if row[key] != before[key]]
@@ -210,11 +261,6 @@ def masters_change(change, *args):
     for line in masters.describe(before, after):
         activity.record("Settings", line)
     return jsonify(countries=after)
-
-
-def body():
-    data = request.get_json(force=True, silent=True)
-    return data if isinstance(data, dict) else {}
 
 
 @app.get("/api/logs")
@@ -304,6 +350,7 @@ def lengths_delete():
 @app.post("/api/logout")
 def logout():
     activity.record("Sign in", "Signed out")
+    db.sign_out(session["sid"])   # this sign-in only: the person's other computers stay signed in
     session.clear()
     return jsonify(ok=True)
 
@@ -311,7 +358,7 @@ def logout():
 @app.get("/login")
 def login_page():
     try:
-        if session.get("uid") and db.get_active(session["uid"]):
+        if signed_in_user():
             return redirect("/")
     except psycopg.Error:
         pass
@@ -322,16 +369,6 @@ def login_page():
 def no_cache(response):
     response.headers["Cache-Control"] = "no-store"
     return response
-
-
-def image_extension(data):
-    if data[1:4] == b"PNG":
-        return ".png"
-    if data[:2] == b"\xff\xd8":
-        return ".jpg"
-    if data[:2] == b"BM":
-        return ".bmp"
-    return None
 
 
 @app.get("/sheet.html")
@@ -402,7 +439,7 @@ def table_lengths():
 
 @app.post("/api/table-lengths")
 def save_table_length():
-    data = request.get_json(silent=True) or {}
+    data = body()
     changed = lengths.save(data.get("fabric"), data.get("length"), g.user["username"])
     if changed is None:
         return jsonify(error="That is not a fabric and a length."), 400
@@ -480,7 +517,7 @@ def chat_question():
     """One question to the chat. The messages so far come from the browser; the person comes from the sign-in."""
     if not configured():
         return jsonify(error="The chat needs the OpenRouter key in .env."), 400
-    data = request.get_json(silent=True) or {}
+    data = body()
     try:
         with spend.reading("Chat", g.user):
             return jsonify(chat.answer(g.user, data.get("messages"), data.get("job")))
@@ -511,39 +548,49 @@ def read_po():
         path.unlink(missing_ok=True)
 
 
+# What layout() and build_workbook() raise when what was sent is not a table.
+BAD_TABLE = (KeyError, TypeError, ValueError, AttributeError, IllegalCharacterError)
+
+
 @app.post("/api/preview")
 def preview():
-    data = request.get_json(force=True)
-    return jsonify(rows=layout(data["groups"], data.get("approval")))
+    data = body()
+    try:
+        return jsonify(rows=layout(data["groups"], data.get("approval")))
+    except BAD_TABLE:
+        return jsonify(error="That is not a PO table."), 400
 
 
 @app.post("/api/export")
 def export():
-    data = request.get_json(force=True)
+    data = body()
     if not data.get("approval"):
         return jsonify(error="The table has not been approved."), 403
+    try:
+        workbook = build_workbook(data["groups"], data["approval"])
+    except BAD_TABLE:
+        return jsonify(error="That is not a PO table."), 400
     activity.record("Downloads", "Downloaded the PO Excel file")
-    return Response(build_workbook(data["groups"], data["approval"]),
-                    mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    return Response(workbook,
+                    mimetype=XLSX,
                     headers={"Content-Disposition": 'attachment; filename="po-summary.xlsx"'})
 
 
 @app.post("/api/sheets-xlsx")
 def sheets_xlsx():
     """The sheet tabs as an Excel file: one worksheet per sheet sent."""
-    data = request.get_json(force=True, silent=True) or {}
     try:
-        body = build_sheets(data.get("sheets"))
+        workbook = build_sheets(body().get("sheets"))
     except BadSheets as error:
         return jsonify(error=str(error)), 400
     activity.record("Downloads", "Downloaded a marker sheets Excel file")
-    return Response(body, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    return Response(workbook, mimetype=XLSX,
                     headers={"Content-Disposition": 'attachment; filename="sheets.xlsx"'})
 
 
 def init_database():
     """Make the users and jobs tables; the database may still be starting, so try for a while."""
-    for attempt in range(15):
+    for attempt in range(5):   # each try waits up to db.WAIT seconds, so about half a minute in all
         try:
             db.init(os.environ.get("APP_USER", "admin"), os.environ.get("APP_PASSWORD", ""))
             masters.init()
@@ -563,4 +610,11 @@ init_database()
 if __name__ == "__main__":
     print("Reading POs with:", "OpenRouter vision model (images are sent to OpenRouter)" if configured()
           else "offline OCR (no OPENROUTER_API_KEY in .env)")
-    app.run(host=os.environ.get("HOST", "127.0.0.1"), port=PORT, threaded=True)
+    host = os.environ.get("HOST", "127.0.0.1")
+    try:
+        from waitress import serve
+    except ImportError:   # not installed on this computer: Flask's own server, for trying things out
+        app.run(host=host, port=PORT, threaded=True)
+    else:
+        # Reading a screenshot and Auto plan hold a thread for a long time, so there are plenty of them.
+        serve(app, host=host, port=PORT, threads=16)

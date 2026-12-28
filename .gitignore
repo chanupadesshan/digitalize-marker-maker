@@ -29,3 +29,6 @@ desktop.ini
 # Local Claude settings
 .claude/settings.local.json
 .github
+
+# Pictures of the screen from browser tests that failed
+frontend/e2e/failures/
