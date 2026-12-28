@@ -7,7 +7,8 @@ body.login { margin: 0; min-height: 100vh; display: grid; grid-template-columns:
 .brand img { width: 64px; height: 64px; flex: none; }
 .kicker { display: flex; align-items: center; gap: 14px; margin: 28px 0 8px; font-size: 13px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; }
 .kicker span { width: 66px; height: 4px; border-radius: 2px; background: #a5b4fc; }
-h1 { margin: 0; font-size: clamp(64px, 9vw, 120px); line-height: 1; letter-spacing: -.06em; font-weight: 800; }
+h1 { margin: 0; font-size: clamp(56px, 8vw, 120px); line-height: 1; letter-spacing: -.06em; font-weight: 800; white-space: nowrap; }
+h1 sup { margin-left: .5em; font-size: .24em; vertical-align: 2.3em; letter-spacing: 0; color: #c4b5fd; }   /* the product version, at the shoulder of the name */
 h1 i { font-style: normal; background: linear-gradient(90deg, #7dd3fc, #c4b5fd); -webkit-background-clip: text; background-clip: text; color: transparent; }
 h2 { margin: 18px 0 8px; font-size: 30px; letter-spacing: -.02em; }
 .lead { max-width: 640px; margin: 0; font-size: 18px; line-height: 1.6; opacity: .92; }
