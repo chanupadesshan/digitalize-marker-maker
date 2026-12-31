@@ -55,6 +55,14 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 
+// On phones and tablets the menu is closed until its button is pressed (responsive.css).
+function showMenu(open: boolean) {
+  q('.side').classList.toggle('open', open);
+  q('#menuBtn').setAttribute('aria-expanded', String(open));
+}
+q('#menuBtn').addEventListener('click', () => showMenu(!q('.side').classList.contains('open')));
+q('.side').addEventListener('click', (e) => { if ((e.target as Element).closest('a, .signout')) showMenu(false); });
+
 // Single PO and Multiple POs always start a new, empty job. The one that was open is saved first.
 let starting = false;
 async function startJob(mode: 'single' | 'multiple') {

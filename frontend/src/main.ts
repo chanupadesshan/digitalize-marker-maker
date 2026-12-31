@@ -9,6 +9,7 @@ import './hints';
 import './shell.css';
 import './insights.css';
 import './theme.css';
+import './responsive.css';   // phones and tablets: last, so that it wins
 import './common';
 import { askBox } from './askbox';
 import { fileName, inputSheets, readSheetForExcel, saveXlsx } from './excel';

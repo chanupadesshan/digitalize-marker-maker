@@ -50,3 +50,6 @@
 .signout { display: inline-flex; align-items: center; gap: 6px; flex: none; width: auto; height: auto; margin-left: 12px; padding: 6px 12px; border: 1px solid rgba(255, 255, 255, .6); border-radius: 8px; background: none; color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .signout svg { width: 16px; height: 16px; border: 0; background: none; }
 .signout:hover { background: rgba(255, 255, 255, .15); }
+@media (max-width: 600px) { .bar { flex-wrap: wrap; padding: 10px 12px; gap: 10px; } nav { order: 1; width: 100%; margin-left: 0; } .bar .signout { margin-left: auto; width: auto; } }
+/* The page stops at its edges: no bounce past them, which showed an empty band beside it. */
+html { overscroll-behavior: none; }
