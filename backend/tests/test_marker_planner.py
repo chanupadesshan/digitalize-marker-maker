@@ -21,6 +21,16 @@ BY_HAND = [
 ]
 ORDERS = [[sum(plies[color] * ratio.get(size, 0) for ratio, plies in BY_HAND) for size in SIZES] for color in range(3)]
 
+# A real order the marker maker complained about (2026-12-31): 5 fabric-colors, 28 sizes (C44..C64, D84..D124,
+# C146..C156), 8 PCS on the table. Auto plan gave 2149 plies, 798 of them in a marker of ONE piece.
+BIG_ORDER = [
+    [14, 0, 35, 336, 441, 301, 126, 84, 70, 21, 42, 14, 28, 42, 70, 28, 0, 14, 21, 0, 14, 7, 21, 56, 28, 84, 49, 21],
+    [14, 42, 126, 259, 238, 175, 84, 35, 7, 0, 0, 0, 21, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [14, 140, 434, 476, 420, 238, 126, 14, 0, 14, 21, 14, 28, 56, 28, 56, 14, 14, 14, 14, 7, 0, 42, 14, 28, 28, 14, 14],
+    [14, 70, 140, 98, 182, 105, 84, 7, 7, 7, 0, 0, 7, 0, 0, 7, 21, 21, 0, 0, 0, 0, 7, 14, 28, 28, 0, 0],
+    [7, 14, 63, 112, 126, 70, 49, 21, 0, 0, 0, 0, 7, 0, 14, 14, 14, 0, 0, 0, 0, 0, 0, 7, 7, 7, 0, 0],
+]
+
 
 class Rules(unittest.TestCase):
     def check(self, orders, max_pcs, markers, finished):
@@ -42,13 +52,29 @@ class KnownOrders(Rules):
         self.assertEqual([sum(row) for row in ORDERS], [730, 4410, 660])
 
     def test_no_worse_than_the_documented_auto_plan(self):
-        """8 markers in the given colour order, 7 when all orders are compared (the hand made plan has 9)."""
-        for method, most in (("order", 8), ("compare", 7)):
-            with self.subTest(method):
-                markers, finished, _ = plan_markers(ORDERS, 14, 10, method)
-                self.check(ORDERS, 14, markers, finished)
-                self.assertTrue(finished)
-                self.assertLessEqual(len(markers), most)
+        """8 markers in the given colour order (the hand made plan has 9)."""
+        markers, finished, _ = plan_markers(ORDERS, 14, 10, "order")
+        self.check(ORDERS, 14, markers, finished)
+        self.assertTrue(finished)
+        self.assertLessEqual(len(markers), 8)
+
+    def test_full_markers_need_far_fewer_plies(self):
+        """The same order with all colour orders compared: 7 markers took 1100 plies, one more takes under half."""
+        markers, finished, _ = plan_markers(ORDERS, 14, 10, "compare")
+        self.check(ORDERS, 14, markers, finished)
+        self.assertTrue(finished)
+        self.assertLessEqual(len(markers), 8)
+        self.assertLessEqual(sum(sum(m["plies"]) for m in markers), 500)
+
+    def test_no_weak_marker_is_laid_many_times(self):
+        markers, finished, _ = plan_markers(BIG_ORDER, 8, 4, "compare", split=True)
+        self.check(BIG_ORDER, 8, markers, finished)
+        self.assertTrue(finished)
+        self.assertLessEqual(len(markers), 24)
+        self.assertLessEqual(sum(sum(m["plies"]) for m in markers), 1100)   # 831 if every marker were full
+        for marker in markers:
+            if sum(marker["plies"]) >= 100:
+                self.assertGreaterEqual(sum(marker["ratio"]), 6)
 
     def test_shell_marker_is_split_like_the_manual_plan(self):
         """PO 355800: 3 markers and 180 plies, not 240 (8 PCS fit on the table)."""
