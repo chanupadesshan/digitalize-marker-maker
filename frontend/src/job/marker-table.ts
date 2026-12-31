@@ -261,7 +261,7 @@ function markerToolsBody() {
       // Auto plan and Manual sit at the right end of the ribbon, as a switch: the way the plan was made is lit.
       Object.assign(group(`Mode: ${mode === 'auto' ? 'Auto plan' : 'Manual'}`, el('div', { className: 'modeswitch' },
         act('Auto plan', 'autoplan', mode === 'auto' ? 'This plan was made by Auto plan. Click to make it again, with any of the three methods (replaces the ratios and TOTL PLIS).'
-          : 'Switch to Auto plan: choose a method; the marker plan is reset and filled with the fewest markers', `big${mode === 'auto' ? ' on' : ''}`),
+          : 'Switch to Auto plan: choose a method; the marker plan is reset and filled with full markers and few plies', `big${mode === 'auto' ? ' on' : ''}`),
         act('Manual', 'manual', mode === 'auto' ? 'Switch to Manual: the marker plan is reset, to type the whole plan by hand'
           : 'Manual mode: type the ratios and TOTL PLIS yourself', `big${mode === 'auto' ? '' : ' on'}`))),
       { className: 'rgroup rplan' })),

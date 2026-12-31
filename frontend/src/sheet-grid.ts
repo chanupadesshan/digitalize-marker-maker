@@ -550,7 +550,7 @@ export function markerGrid() {
     planning = true;
     lockTools(true); button.classList.add('busy');
     const status = document.querySelector('.gstatus');
-    status.classList.add('busy'); say('Finding the plan with the fewest markers' + (shared && method === 'marker' ? ' (about 20 seconds)' : ''));
+    status.classList.add('busy'); say('Finding the best plan' + (shared ? ' (about 20 seconds)' : ''));
     let res;
     try { res = await main.autoPlan(switching, method); } catch (error) { res = { msg: `The plan could not be made: ${error.message}` }; }
     document.querySelector('.tabpanel').innerHTML = window.sheetPanel();

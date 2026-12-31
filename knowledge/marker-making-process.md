@@ -175,6 +175,27 @@ Clicking "Auto plan" asks which method to use:
 3. **Choose the colour at each marker** (default): at every marker any fabric-color with pieces left can be the
    one the marker is built from (changes rule 1). It starts from the result of method 2, so it is never worse.
 
+## Full markers: few plies (marker maker's complaint, 2026-12-31; built)
+
+"The current ratio planning is not at the expected level." On the CON6 sheet (5 fabric-colors, 28 sizes, 6,636 pcs,
+8 PCS on the table) one marker had **1 piece** and was laid 798 times. The fewest markers was the only real goal, so
+such markers were accepted.
+
+After the plan of the chosen method is made, a second method builds **full** markers: one piece at a time, choosing
+sizes that several fabric-colors still need. Many plans are tried (some markers of the best one are taken out and made
+again). It replaces the first plan when it has fewer plies; **every marker more than the first plan must save another
+tenth of the plies** (`EXTRA_MARKER` in `marker_planner.py`). Nothing is cut beyond the order. Not used with "in my row
+order" for several fabric-colors: that keeps the user's order.
+
+| | Before | With full markers |
+| --- | --- | --- |
+| The CON6 order: markers | 20 | 19 to 21 |
+| plies | 2,149 | 847 |
+| plies in markers of 1 to 3 pieces | 1,253 | 14 |
+
+On 44 orders (14 saved jobs, 30 made up) the new plan was used 34 times; plies 40,905 -> 21,524 (47% fewer), markers
+465 -> 515, lays 817 -> 747. So it often asks for a few more markers. **To be confirmed by the marker maker.**
+
 ## Shell: split a marker, then fewest plies (user's manual plan for PO 355800, 2026-12-17; built)
 
 When the plies could cut more pieces than fit on the table, the marker maker **splits the sizes over two markers**
